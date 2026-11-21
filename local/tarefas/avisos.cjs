@@ -1,0 +1,351 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * Avisos das tarefas por e-mail: quando uma tarefa fecha, o resumo do dia e as tarefas que fecham sozinhas.
+ *
+ *   node local/tarefas/avisos.cjs                    # a volta (é o que o timer roda a cada 10 min)
+ *   node local/tarefas/avisos.cjs --ver              # mostra o resumo do dia e as conferências, sem mandar nada
+ *   node local/tarefas/avisos.cjs --diario           # manda o resumo do dia agora
+ *   node local/tarefas/avisos.cjs --configurar-email # guarda o Gmail e a senha de app e manda um e-mail de teste
+ *
+ * A volta:
+ * 1. Conferências: o arquivo de conferências (padrão: rascunhos-e-anotacoes/conferencias.json, fora deste repositório
+ *    porque cita as minhas tarefas) diz, pra cada tarefa, um comando que só dá certo quando ela está feita (o PR foi
+ *    mesclado, o site responde, o Actions rodou). Se o comando sai com 0, a tarefa é fechada na lista (ou na tabela do
+ *    projeto) com "🔎 conferido sozinho: ..." e o ✅ do dia, sem eu marcar nada.
+ * 2. Fechadas: compara as tarefas com a última volta (~/.config/task-tracker/avisos.json). Toda tarefa que virou feita
+ *    (marcada no celular, numa conversa ou pela conferência) vira um e-mail. Até 3 numa volta, um e-mail pra cada;
+ *    mais que isso, um e-mail só com todas.
+ * 3. Resumo do dia: a partir das 7h, uma vez por dia (se o PC estava desligado às 7h, sai na primeira volta depois
+ *    que ele liga): prazos, o que fechou, o que estou cuidando (mexi em até 5 dias), o que está largado (6 a 14) e o
+ *    que está esquecido (15 ou mais).
+ *
+ * Sem o Gmail configurado, as voltas continuam guardando o que fechou e os e-mails ficam na fila (até 2 dias).
+ */
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { lerConfig, lerTudo, casa, gravarArquivo } = require('./sincronizar.cjs');
+const { diaDeTrabalho, dataSemAno, iso, ddmm } = require('./ler.cjs');
+const { marcarLinhaDaLista, marcarLinhaDaTabela } = require('./aplicar.cjs');
+const correio = require('./correio.cjs');
+
+const PASTA = path.join(os.homedir(), '.config', 'task-tracker');
+const ESTADO = path.join(PASTA, 'avisos.json');
+const CONFERENCIAS = '~/dev/projetos/rascunhos-e-anotacoes/conferencias.json';
+const HORA_DO_RESUMO = 7;
+const DIA = 864e5;
+
+const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+const dias = (de, ate) => Math.round((new Date(ate + 'T12:00') - new Date(de + 'T12:00')) / DIA);
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Texto pra ler no e-mail: sem Markdown (negrito, crases, links viram só o nome). */
+function limpo(s, max = 150) {
+  const t = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*`]/g, '').replace(/~~/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
+}
+
+/** Todas as tarefas, cada uma com a linha crua do arquivo (o ⏱️ com os dias de trabalho só está nela). */
+function lerComLinhas(cfg) {
+  const { tarefas } = lerTudo(cfg);
+  const textos = new Map();
+  const texto = arq => {
+    if (!textos.has(arq)) textos.set(arq, fs.existsSync(arq) ? fs.readFileSync(arq, 'utf8').split('\n') : []);
+    return textos.get(arq);
+  };
+  for (const t of tarefas) {
+    const tb = t.origem === 'lista' ? null : cfg.tabelas.find(x => t.id.startsWith(`${x.prefixo}-`));
+    t._arquivo = tb ? casa(tb.arquivo) : casa(cfg.lista);
+    t._tabela = tb;
+    t._bruta = texto(t._arquivo)[t._linha] || '';
+  }
+  return tarefas;
+}
+
+/** O último dia em que mexi na tarefa: o maior entre o ▶️, o ✅ e os dias do ⏱️ ("[abcd1234@20/11, ...]"). */
+function ultimaMexida(bruta, hoje) {
+  const datas = [...bruta.matchAll(/(?:@|▶️?\s*|✅\s*)(\d{1,2})\/(\d{1,2})(?!\/\d)/gu)].map(m => dataSemAno(+m[1], +m[2], hoje));
+  return datas.sort().pop() || '';
+}
+
+/** O prazo: o que o ler.cjs achou ("**Até 09/11, ...**") ou o primeiro "até dd/mm" no meio do texto. */
+function prazoDe(t, hoje) {
+  if (t.prazo) return t.prazo;
+  const m = `${t.texto} ${t.falta}`.match(/(?:\bat[ée]|\bprazo:?|\bantes de)\s+(?:(?:seg|ter|qua|qui|sex|s[áa]b|dom)\S*\s+)?(\d{1,2})\/(\d{1,2})(?!\/)/i);
+  return m ? dataSemAno(+m[1], +m[2], hoje) : '';
+}
+
+/** Em que pé está cada tarefa começada: 'cuidando' (até 5 dias), 'largada' (6 a 14) ou 'esquecida' (15 ou mais). */
+function ritmo(diasParada) {
+  if (diasParada <= 5) return 'cuidando';
+  if (diasParada <= 14) return 'largada';
+  return 'esquecida';
+}
+
+// ---------- 1. conferências ----------
+
+function lerConferencias(cfg) {
+  const arq = casa(cfg.conferencias || CONFERENCIAS);
+  if (!fs.existsSync(arq)) return [];
+  const json = JSON.parse(fs.readFileSync(arq, 'utf8'));
+  return (Array.isArray(json) ? json : json.conferencias || []).filter(c => c.comando && (c.id || c.trecho));
+}
+
+/** A tarefa aberta de uma conferência (pelo id ou por um trecho do texto). Mais de uma ou nenhuma: null. */
+function acharTarefa(c, tarefas) {
+  const abertas = tarefas.filter(t => t.situacao !== 'feita');
+  const achadas = c.id ? abertas.filter(t => t.id === c.id)
+    : abertas.filter(t => norm(`${t.texto} ${t.falta}`).includes(norm(c.trecho)));
+  return achadas.length === 1 ? achadas[0] : null;
+}
+
+function rodarComando(comando) {
+  const r = spawnSync('bash', ['-lc', comando], { timeout: 60000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return r.status === 0;
+}
+
+/** Fecha a linha com o "🔎 conferido sozinho: ..." antes do ✅. Não atropela o arquivo se ele mudou no meio. */
+function fecharSozinha(t, como, dia) {
+  const linhas = fs.readFileSync(t._arquivo, 'utf8').split('\n');
+  if (linhas[t._linha] !== t._bruta) return false; // alguém mexeu: fica pra próxima volta
+  let nova;
+  if (t._tabela) {
+    nova = marcarLinhaDaTabela(t._bruta, true, dia);
+    if (nova) nova = nova.replace(`✅ ${dia} `, `✅ ${dia} 🔎 ${como} `);
+  } else {
+    nova = marcarLinhaDaLista(t._bruta, true, dia);
+    const i = nova.lastIndexOf(`✅ ${dia}`);
+    nova = `${nova.slice(0, i).trimEnd()} 🔎 conferido sozinho: ${como} ${nova.slice(i)}`;
+  }
+  if (!nova) return false;
+  linhas[t._linha] = nova;
+  gravarArquivo(t._arquivo, linhas.join('\n'));
+  return true;
+}
+
+function conferir(cfg, tarefas, agora) {
+  const fechadas = new Map();
+  const dia = ddmm(diaDeTrabalho(agora));
+  for (const c of lerConferencias(cfg)) {
+    const t = acharTarefa(c, tarefas);
+    if (!t || !rodarComando(c.comando)) continue;
+    if (fecharSozinha(t, c.como || 'conferência automática', dia)) {
+      fechadas.set(t.id, c.como || 'conferência automática');
+      console.log(`🔎 Fechei sozinho: ${limpo(t.texto, 80)}`);
+    }
+  }
+  return fechadas;
+}
+
+// ---------- 2. o que fechou ----------
+
+function lerEstado() {
+  try { return JSON.parse(fs.readFileSync(ESTADO, 'utf8')); } catch { return null; }
+}
+
+function gravarEstado(estado) {
+  fs.mkdirSync(PASTA, { recursive: true, mode: 0o700 });
+  const tmp = `${ESTADO}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(estado, null, 1) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, ESTADO);
+}
+
+/**
+ * As tarefas que viraram feitas desde a última volta. Vale também a que nasceu já feita, se o ✅ dela é de hoje
+ * (a conversa que registra e fecha na mesma hora). Na primeira volta de todas (sem estado), nada é aviso.
+ */
+function detectar(situacoes, tarefas, hoje, sozinhas = new Map()) {
+  if (!situacoes) return [];
+  const hojeIso = iso(hoje);
+  const novas = [];
+  for (const t of tarefas) {
+    if (t.situacao !== 'feita') continue;
+    const antes = situacoes[t.id];
+    const nasceuFeita = antes === undefined && /✅\s*(\d{1,2})\/(\d{1,2})/u.test(t._bruta || '')
+      && ultimaMexida((t._bruta.match(/✅\s*\d{1,2}\/\d{1,2}/gu) || []).pop(), hoje) === hojeIso;
+    if ((antes && antes !== 'feita') || nasceuFeita) {
+      novas.push({ id: t.id, projeto: `${t.emoji} ${t.projeto}`.trim(), texto: limpo(t.texto, 300), quem: t.quem,
+        sozinha: sozinhas.get(t.id) || '', quando: new Date().toISOString() });
+    }
+  }
+  return novas;
+}
+
+function emailDeFechadas(lista) {
+  const linha = f => `${f.sozinha ? '🔎' : '✅'} ${f.projeto} · ${f.texto}${f.sozinha ? ` (conferido sozinho: ${f.sozinha})` : ''}`;
+  const assunto = lista.length === 1
+    ? `${lista[0].sozinha ? '🔎' : '✅'} Fechou: ${limpo(lista[0].texto, 70)}`
+    : `✅ ${lista.length} tarefas fecharam`;
+  const texto = lista.map(linha).join('\n');
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${lista.map(f =>
+    `<p>${f.sozinha ? '🔎' : '✅'} <b>${esc(f.projeto)}</b><br>${esc(f.texto)}${f.sozinha ? `<br><i style="color:#555">Conferido sozinho: ${esc(f.sozinha)}</i>` : ''}</p>`).join('')}</div>`;
+  return { assunto, texto, html };
+}
+
+// ---------- 3. o resumo do dia ----------
+
+function montarResumo(tarefas, estado, agora, conferencias = []) {
+  const hoje = diaDeTrabalho(agora);
+  const hojeIso = iso(hoje);
+  const abertas = tarefas.filter(t => t.situacao !== 'feita');
+  const nome = t => `${t.quem ? t.quem + ' ' : ''}${limpo(t.texto, 110)}`;
+  const comFalta = t => t.falta ? ` → Falta: ${limpo(t.falta, 110)}` : '';
+
+  const prazos = abertas.map(t => ({ t, p: prazoDe(t, hoje) }))
+    .filter(x => x.p && dias(hojeIso, x.p) <= 7 && dias(hojeIso, x.p) >= -30)
+    .sort((a, b) => a.p.localeCompare(b.p));
+
+  const comecadas = abertas.filter(t => t.situacao === 'comecada').map(t => {
+    const ult = ultimaMexida(t._bruta, hoje) || t.comecou;
+    return { t, ult, parada: ult ? dias(ult, hojeIso) : 99 };
+  }).sort((a, b) => a.parada - b.parada);
+  const grupos = { cuidando: [], largada: [], esquecida: [] };
+  for (const c of comecadas) grupos[ritmo(c.parada)].push(c);
+
+  const desde = estado.ultimoResumo || new Date(agora - DIA).toISOString();
+  const fechadas = (estado.historico || []).filter(f => f.quando > desde);
+  const vigiadas = conferencias.map(c => ({ c, t: acharTarefa(c, tarefas) })).filter(x => x.t);
+
+  const secoes = [
+    { titulo: '⏰ Com prazo (até 7 dias)', cor: '#b00020', itens: prazos.map(({ t, p }) => {
+      const d = dias(hojeIso, p);
+      const quando = d < 0 ? `venceu há ${-d} dia(s)` : d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `em ${d} dias`;
+      return `<b>${ddmm(new Date(p + 'T12:00'))} (${quando})</b> · ${t.emoji} ${nome(t)}${comFalta(t)}`;
+    }) },
+    { titulo: `✅ Fechou desde o último resumo (${fechadas.length})`, cor: '#1b7f3b',
+      itens: fechadas.map(f => `${f.sozinha ? '🔎 ' : ''}${f.projeto} · ${limpo(f.texto, 120)}`) },
+    { titulo: `🟢 Estou cuidando: mexi em até 5 dias (${grupos.cuidando.length})`, cor: '#1b7f3b',
+      itens: grupos.cuidando.map(({ t, parada }) => `${t.emoji} ${nome(t)}${comFalta(t)} <span style="color:#888">(há ${parada}d)</span>`) },
+    { titulo: `🟠 Largado: parado há 6 a 14 dias (${grupos.largada.length})`, cor: '#c25e00',
+      itens: grupos.largada.map(({ t, parada }) => `${t.emoji} ${nome(t)}${comFalta(t)} <span style="color:#888">(há ${parada}d)</span>`) },
+    { titulo: `⚪ Esquecido: parado há 15 dias ou mais (${grupos.esquecida.length})`, cor: '#777',
+      itens: grupos.esquecida.map(({ t, parada }) => `${t.emoji} ${nome(t)} <span style="color:#888">(há ${parada}d)</span>`) },
+    { titulo: `🔎 O robô confere sozinho (${vigiadas.length})`, cor: '#245',
+      itens: vigiadas.map(({ c, t }) => `${t.emoji} ${limpo(t.texto, 90)} <span style="color:#888">fecha quando: ${esc(c.como || c.comando)}</span>`) },
+  ];
+
+  const minhas = comecadas.filter(c => c.t.quem.includes('🙋')).length;
+  const topo = `${abertas.length} tarefas abertas · ${comecadas.length} começadas (${minhas} esperando por mim 🙋) · `
+    + `${grupos.cuidando.length} cuidando, ${grupos.largada.length} largadas, ${grupos.esquecida.length} esquecidas`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45;color:#222;max-width:700px">`
+    + `<p><b>${esc(topo)}</b></p>`
+    + secoes.filter(s => s.itens.length).map(s =>
+      `<h3 style="color:${s.cor};margin:18px 0 6px">${esc(s.titulo)}</h3><ul style="margin:0;padding-left:20px">${s.itens.map(i => `<li>${i}</li>`).join('')}</ul>`).join('')
+    + `<p style="color:#888;font-size:12px">Da lista mestra e da tabela do financeiro. Uma tarefa sai do 🟠/⚪ quando ganha um ⏱️ ou um ▶️ novo.</p></div>`;
+  const texto = [topo, ...secoes.filter(s => s.itens.length).map(s =>
+    `\n${s.titulo}\n` + s.itens.map(i => '- ' + i.replace(/<[^>]+>/g, '')).join('\n'))].join('\n');
+  const assunto = `📋 Tarefas ${ddmm(hoje)}: ${prazos.length} com prazo, ${grupos.cuidando.length} cuidando, ${grupos.largada.length + grupos.esquecida.length} paradas`;
+  return { assunto, texto, html };
+}
+
+// ---------- a volta ----------
+
+async function mandar(segredo, email) {
+  if (!segredo) return false;
+  try {
+    await correio.enviar(segredo, email);
+    console.log(`✉️  ${email.assunto}`);
+    return true;
+  } catch (e) {
+    console.error(`✘ E-mail não foi: ${e.message}`);
+    return false;
+  }
+}
+
+async function volta({ forcarResumo = false } = {}) {
+  const cfg = lerConfig();
+  const agora = new Date();
+  const hoje = diaDeTrabalho(agora);
+  let tarefas = lerComLinhas(cfg);
+  const sozinhas = conferir(cfg, tarefas, agora);
+  if (sozinhas.size) tarefas = lerComLinhas(cfg);
+
+  const estado = lerEstado() || { historico: [], fila: [] };
+  const novas = detectar(estado.situacoes, tarefas, hoje, sozinhas);
+  estado.situacoes = Object.fromEntries(tarefas.map(t => [t.id, t.situacao]));
+  const limite = new Date(agora - 30 * DIA).toISOString();
+  estado.historico = [...(estado.historico || []), ...novas].filter(f => f.quando > limite);
+  // e-mail que não saiu fica na fila, mas só por 2 dias
+  estado.fila = [...(estado.fila || []), ...novas].filter(f => f.quando > new Date(agora - 2 * DIA).toISOString());
+
+  const segredo = correio.lerSegredo();
+  if (!segredo && estado.fila.length) console.log(`… ${estado.fila.length} aviso(s) na fila: falta o Gmail (--configurar-email).`);
+  if (segredo && estado.fila.length) {
+    const envios = estado.fila.length <= 3 ? estado.fila.map(f => [f]) : [estado.fila];
+    const ficaram = [];
+    for (const lote of envios) if (!(await mandar(segredo, emailDeFechadas(lote)))) ficaram.push(...lote);
+    estado.fila = ficaram;
+  }
+
+  const hojeIso = iso(hoje);
+  if (forcarResumo || (agora.getHours() >= HORA_DO_RESUMO && estado.resumoDoDia !== hojeIso)) {
+    if (await mandar(segredo, montarResumo(tarefas, estado, agora, lerConferencias(cfg)))) {
+      estado.resumoDoDia = hojeIso;
+      estado.ultimoResumo = agora.toISOString();
+    }
+  }
+  gravarEstado(estado);
+  if (!novas.length && !sozinhas.size) console.log(`✔ ${tarefas.filter(t => t.situacao !== 'feita').length} abertas, nada fechou desde a última volta.`);
+}
+
+function ver() {
+  const cfg = lerConfig();
+  const tarefas = lerComLinhas(cfg);
+  const estado = lerEstado() || {};
+  console.log(montarResumo(tarefas, estado, new Date(), lerConferencias(cfg)).texto);
+  console.log('\nConferências:');
+  for (const c of lerConferencias(cfg)) {
+    const t = acharTarefa(c, tarefas);
+    console.log(t ? `  ${rodarComando(c.comando) ? '✔ passaria agora' : '· ainda não'}  ${limpo(t.texto, 70)}`
+      : `  ⚠️ não achei uma tarefa aberta só (${c.id || c.trecho})`);
+  }
+  const s = correio.lerSegredo();
+  console.log(s ? `\nGmail: configurado (${s.arquivo}).` : '\nGmail: falta configurar (--configurar-email).');
+}
+
+async function perguntar(pergunta, { escondido = false, padrao = '' } = {}) {
+  const readline = require('node:readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  if (escondido) rl._writeToOutput = s => { if (s.includes(pergunta)) process.stdout.write(s); };
+  const r = await new Promise(res => rl.question(pergunta, res));
+  rl.close();
+  if (escondido) process.stdout.write('\n');
+  return r.trim() || padrao;
+}
+
+async function configurarEmail() {
+  const existente = correio.lerSegredo();
+  const git = spawnSync('git', ['config', 'user.email'], { encoding: 'utf8' }).stdout.trim();
+  const usuario = await perguntar(`Gmail${existente || git ? ` [${(existente && existente.usuario) || git}]` : ''}: `, { padrao: (existente && existente.usuario) || git });
+  const senha = await perguntar('Senha de app (16 letras, com ou sem espaços): ', { escondido: true });
+  if (senha.replace(/\s/g, '').length !== 16) throw new Error('a senha de app tem 16 letras (myaccount.google.com/apppasswords)');
+  const cfg = { usuario, senha, para: usuario };
+  correio.gravarSegredo(correio.SEGREDOS[0], cfg);
+  console.log(`✔ Guardado em ${correio.SEGREDOS[0]}.`);
+  // o financeiro (PR do SIS-14) lê o mesmo formato: se ele ainda não tem, ganha a mesma senha
+  if (fs.existsSync(path.dirname(path.dirname(correio.SEGREDOS[1]))) && !fs.existsSync(correio.SEGREDOS[1])) {
+    correio.gravarSegredo(correio.SEGREDOS[1], cfg);
+    console.log(`✔ E também em ${correio.SEGREDOS[1]} (o aviso de login do financeiro usa o mesmo).`);
+  }
+  await correio.enviar({ ...cfg, senha: senha.replace(/\s/g, '') }, {
+    assunto: '✔ Avisos das tarefas ligados', texto: 'Se este e-mail chegou, os avisos das tarefas vão chegar aqui.' });
+  console.log('✔ E-mail de teste enviado. Confira a caixa de entrada.');
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  try {
+    if (args.includes('--ver')) return ver();
+    if (args.includes('--configurar-email')) return await configurarEmail();
+    await volta({ forcarResumo: args.includes('--diario') });
+  } catch (e) {
+    console.error(`✘ ${e.message}`);
+    process.exitCode = 1;
+  }
+}
+
+if (require.main === module) main();
+
+module.exports = { ultimaMexida, prazoDe, ritmo, detectar, acharTarefa, montarResumo, emailDeFechadas, limpo };

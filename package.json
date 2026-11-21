@@ -7,9 +7,11 @@
   },
   "scripts": {
     "start": "node local/server.cjs",
-    "test": "node --test local/store.test.cjs local/calendars.test.cjs local/tarefas/tarefas.test.cjs",
-    "check": "node --check local/server.cjs && node --check local/store.cjs && node --check local/planner.cjs && node --check local/calendars.cjs && node --check local/google-tasks.cjs && node --check site/revisao.js && node --check site/dia.js && node --check site/calendarios.js && node --check site/tarefas.js && node --check site/mes.js && node --check local/tarefas/ler.cjs && node --check local/tarefas/aplicar.cjs && node --check local/tarefas/sincronizar.cjs",
+    "test": "node --test local/store.test.cjs local/calendars.test.cjs local/tarefas/tarefas.test.cjs local/tarefas/avisos.test.cjs",
+    "check": "node --check local/server.cjs && node --check local/store.cjs && node --check local/planner.cjs && node --check local/calendars.cjs && node --check local/google-tasks.cjs && node --check site/revisao.js && node --check site/dia.js && node --check site/calendarios.js && node --check site/tarefas.js && node --check site/mes.js && node --check local/tarefas/ler.cjs && node --check local/tarefas/aplicar.cjs && node --check local/tarefas/sincronizar.cjs && node --check local/tarefas/avisos.cjs && node --check local/tarefas/correio.cjs",
     "tarefas": "node local/tarefas/sincronizar.cjs",
-    "tarefas:ver": "node local/tarefas/sincronizar.cjs --ver"
+    "tarefas:ver": "node local/tarefas/sincronizar.cjs --ver",
+    "avisos": "node local/tarefas/avisos.cjs",
+    "avisos:ver": "node local/tarefas/avisos.cjs --ver"
   }
 }
