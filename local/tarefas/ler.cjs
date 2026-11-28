@@ -111,6 +111,10 @@ function partesDaLinha(bruto, hoje) {
   let quem = '';
   const qm = t.match(/^((?:🙋|🤖|💍)+)\s*/u);
   if (qm) { quem = qm[1]; t = t.slice(qm[0].length); }
+  // "⚡" logo depois de quem faz (e do 🎯) marca a tarefa curta, de tirar do caminho logo; no meio da frase não conta
+  const rm = t.match(/^⚡\uFE0F?\s+/u);
+  const rapida = !!rm;
+  if (rm) t = t.slice(rm[0].length);
 
   const ultimo = re => { const todos = [...t.matchAll(re)]; return todos.length ? todos[todos.length - 1] : null; };
   const fm = ultimo(/✅\s*(\d{1,2})\/(\d{1,2})/gu);
@@ -137,7 +141,7 @@ function partesDaLinha(bruto, hoje) {
   if (pz) prazo = dataSemAno(+pz[1], +pz[2], hoje);
 
   return {
-    quem, texto, falta, prazo, minutos, nivel,
+    quem, texto, falta, prazo, minutos, nivel, rapida,
     comecou: im ? dataSemAno(+im[1], +im[2], hoje) : '',
     terminou: fm ? dataSemAno(+fm[1], +fm[2], hoje) : '',
     desistiu: texto.startsWith('~~'),
@@ -182,6 +186,7 @@ function lerLista(texto, { hoje = diaDeTrabalho(), pular = [] } = {}) {
         prazo: p.prazo,
         minutos: p.minutos,
         nivel: p.nivel,
+        rapida: p.rapida,
         area: secao.area,
         _linha: n,
       });
