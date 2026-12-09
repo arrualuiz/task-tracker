@@ -23,7 +23,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { lerLista, lerTabela, lerNiveis, lerAreas, publico } = require('./ler.cjs');
+const { lerLista, lerTabela, lerNiveis, lerAreas, publico, resumirProjetos } = require('./ler.cjs');
 const { aplicar } = require('./aplicar.cjs');
 
 const PASTA = path.join(os.homedir(), '.config', 'task-tracker');
@@ -85,7 +85,8 @@ function lerTudo(cfg) {
     tarefas.push(...lidas);
   }
   const daLista = textoLista ? lerLista(textoLista, { pular }) : [];
-  return { tarefas: [...daLista, ...tarefas], pular, niveis: lerNiveis(textoLista) };
+  const todas = [...daLista, ...tarefas];
+  return { tarefas: todas, pular, niveis: lerNiveis(textoLista), projetos: resumirProjetos(todas) };
 }
 
 async function chamar(cfg, acao, dados = {}) {
@@ -156,11 +157,12 @@ async function sincronizar() {
   }
 
   // a foto sai mesmo sem o Google: a página do celular leva ela e abre com a lista mais nova que o PC tem
-  const { tarefas, niveis } = lerTudo(cfg);
+  // os projetos (feitas, total e o último dia em que mexi) só vão na foto: as visões Recentes e Etapas leem dela
+  const { tarefas, niveis, projetos } = lerTudo(cfg);
   const { abertas } = resumo(tarefas);
   const geradoEm = new Date().toISOString();
   fs.mkdirSync(PASTA, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(FOTO, JSON.stringify({ geradoEm, tarefas: abertas.map(publico), niveis }) + '\n', { mode: 0o600 });
+  fs.writeFileSync(FOTO, JSON.stringify({ geradoEm, tarefas: abertas.map(publico), niveis, projetos }) + '\n', { mode: 0o600 });
   if (falhou) throw falhou;
 
   await chamar(cfg, 'enviar', { tarefas: abertas.map(publico), niveis, geradoEm, aplicadas: r.aplicadas, perdidas: r.perdidas });
@@ -172,8 +174,11 @@ async function sincronizar() {
 
 function ver() {
   const cfg = lerConfig();
-  const { tarefas, pular, niveis } = lerTudo(cfg);
+  const { tarefas, pular, niveis, projetos } = lerTudo(cfg);
   const { abertas, porProjeto } = resumo(tarefas);
+  console.log('Projetos (feitas/total · último dia em que mexi), o mais recente primeiro:');
+  for (const p of [...projetos].sort((a, b) => b.mexeu.localeCompare(a.mexeu)))
+    console.log(`  ${String(p.feitas).padStart(3)}/${String(p.total).padEnd(3)} ${p.mexeu || 'sem data '}  ${p.emoji} ${p.projeto}${p.status && p.status !== 'andando' ? ` (${p.status})` : ''}`);
   console.log(`${abertas.length} tarefas abertas (de ${tarefas.length} lidas).`);
   if (niveis.length) {
     console.log('Por nível de prioridade (🎯):');
@@ -224,4 +229,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { lerTudo, aplicarMarcas, FONTES_PADRAO, lerConfig, casa, gravarArquivo };
+module.exports = { chamar, lerTudo, aplicarMarcas, FONTES_PADRAO, lerConfig, casa, gravarArquivo };

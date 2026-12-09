@@ -19,6 +19,8 @@
  * 3. Resumo do dia: a partir das 7h, uma vez por dia (se o PC estava desligado às 7h, sai na primeira volta depois
  *    que ele liga): prazos, o que fechou, o que estou cuidando (mexi em até 5 dias), o que está largado (6 a 14) e o
  *    que está esquecido (15 ou mais).
+ * 4. Grandes feitos (desde 03/12): o que fechou e é grande (sprint, 30 min ou mais, projeto terminado) vira evento na
+ *    agenda 🏆 Feitos, com a nota no nome. Ver feitos.cjs.
  *
  * Sem o Gmail configurado, as voltas continuam guardando o que fechou e os e-mails ficam na fila (até 2 dias).
  */
@@ -173,14 +175,36 @@ function detectar(situacoes, tarefas, hoje, sozinhas = new Map()) {
   return novas;
 }
 
-function emailDeFechadas(lista) {
+/** Quanto já está feito: de cada projeto que aparece no e-mail e de tudo. Ex.: "🌦️ Quem acerta... 27 de 30 (90%)". */
+function porcentagens(lista, tarefas) {
+  if (!tarefas.length) return [];
+  const conta = filtro => {
+    const ts = tarefas.filter(filtro);
+    const feitas = ts.filter(t => t.situacao === 'feita').length;
+    return { feitas, total: ts.length, pct: ts.length ? Math.round(100 * feitas / ts.length) : 0 };
+  };
+  const barra = pct => '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
+  const projetos = [...new Set(lista.map(f => f.projeto))];
+  return [
+    ...projetos.map(p => ({ nome: p, ...conta(t => `${t.emoji} ${t.projeto}`.trim() === p) })),
+    { nome: '📋 Tudo', ...conta(() => true) },
+  ].filter(x => x.total).map(x => ({ ...x, barra: barra(x.pct) }));
+}
+
+function emailDeFechadas(lista, tarefas = []) {
   const linha = f => `${f.sozinha ? '🔎' : '✅'} ${f.projeto} · ${f.texto}${f.sozinha ? ` (conferido sozinho: ${f.sozinha})` : ''}`;
   const assunto = lista.length === 1
     ? `${lista[0].sozinha ? '🔎' : '✅'} Fechou: ${limpo(lista[0].texto, 70)}`
     : `✅ ${lista.length} tarefas fecharam`;
-  const texto = lista.map(linha).join('\n');
+  const pcts = porcentagens(lista, tarefas);
+  const pctTexto = x => `${x.barra} ${x.pct}% · ${x.nome} (${x.feitas} de ${x.total})`;
+  const texto = lista.map(linha).join('\n')
+    + (pcts.length ? `\n\n📊 Como ficou\n${pcts.map(pctTexto).join('\n')}` : '');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${lista.map(f =>
-    `<p>${f.sozinha ? '🔎' : '✅'} <b>${esc(f.projeto)}</b><br>${esc(f.texto)}${f.sozinha ? `<br><i style="color:#555">Conferido sozinho: ${esc(f.sozinha)}</i>` : ''}</p>`).join('')}</div>`;
+    `<p>${f.sozinha ? '🔎' : '✅'} <b>${esc(f.projeto)}</b><br>${esc(f.texto)}${f.sozinha ? `<br><i style="color:#555">Conferido sozinho: ${esc(f.sozinha)}</i>` : ''}</p>`).join('')}`
+    + (pcts.length ? `<h3 style="margin:18px 0 6px">📊 Como ficou</h3>${pcts.map(x =>
+      `<div><span style="font-family:monospace;color:#1b7f3b">${x.barra}</span> <b>${x.pct}%</b> · ${esc(x.nome)} <span style="color:#888">(${x.feitas} de ${x.total})</span></div>`).join('')}` : '')
+    + `</div>`;
   return { assunto, texto, html };
 }
 
@@ -275,7 +299,7 @@ async function volta({ forcarResumo = false } = {}) {
   if (segredo && estado.fila.length) {
     const envios = estado.fila.length <= 3 ? estado.fila.map(f => [f]) : [estado.fila];
     const ficaram = [];
-    for (const lote of envios) if (!(await mandar(segredo, emailDeFechadas(lote)))) ficaram.push(...lote);
+    for (const lote of envios) if (!(await mandar(segredo, emailDeFechadas(lote, tarefas)))) ficaram.push(...lote);
     estado.fila = ficaram;
   }
 
@@ -287,6 +311,8 @@ async function volta({ forcarResumo = false } = {}) {
     }
   }
   gravarEstado(estado);
+  // 4. grandes feitos na Agenda (feitos.cjs): o que fechou agora e é grande vira evento na 🏆 Feitos
+  try { await require('./feitos.cjs').depoisDaVolta(cfg, tarefas, novas, { agora }); } catch (e) { console.log(`… feitos na Agenda: ${e.message}`); }
   if (!novas.length && !sozinhas.size) console.log(`✔ ${tarefas.filter(t => t.situacao !== 'feita').length} abertas, nada fechou desde a última volta.`);
 }
 
@@ -348,4 +374,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { ultimaMexida, prazoDe, ritmo, detectar, acharTarefa, montarResumo, emailDeFechadas, limpo };
+module.exports = { lerComLinhas, ultimaMexida, prazoDe, ritmo, detectar, acharTarefa, montarResumo, emailDeFechadas, limpo };

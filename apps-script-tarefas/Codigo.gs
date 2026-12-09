@@ -6,6 +6,7 @@
  *     "pendentes" → as marcações do celular que ainda não chegaram nos arquivos;
  *     "enviar"    → as tarefas abertas da lista mestra e das tabelas dos projetos, quais marcações entraram e os
  *                   nomes dos níveis de prioridade (guardados nas propriedades do script);
+ *     "feitos"    → os grandes feitos (local/tarefas/feitos.cjs) viram eventos na agenda 🏆 Feitos (desde 03/12);
  * - a aba Tarefas da página do celular:
  *     "listar" → as tarefas da planilha + o Google Tasks e a Agenda ao vivo + as marcações dos últimos dias + os níveis;
  *     "marcar" → marquei ou desmarquei. Do Google Tasks, conclui lá na hora. Da lista e das tabelas, fica registrada
@@ -50,6 +51,8 @@ const MAX_EVENTOS = 500;
 const FORMATO_DATA_HORA = 'dd/MM/yyyy HH:mm:ss';
 const FORMATO_DATA = 'dd/MM/yyyy';
 const COLUNAS_DE_DATA = ['comecou', 'prazo']; // na aba Tarefas: data sem hora
+const NOME_FEITOS = '🏆 Feitos';
+const MAX_FEITOS = 50; // eventos por chamada (o PC manda em lotes de 20)
 
 /* ---------- entrada ---------- */
 
@@ -70,6 +73,7 @@ function doPost(e) {
       if (p.acao === 'marcar') return resposta(marcar(p));
       if (p.acao === 'pendentes') return resposta(pendentes());
       if (p.acao === 'enviar') return resposta(enviar(p));
+      if (p.acao === 'feitos') return resposta(feitos(p));
     } finally {
       trava.releaseLock();
     }
@@ -83,11 +87,12 @@ function resposta(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Rode esta uma vez no editor: pede as permissões (planilha, Agenda, Tasks) e monta as abas. */
+/** Rode esta uma vez no editor: pede as permissões (planilha, Agenda, Tasks) e monta as abas e a agenda 🏆 Feitos. */
 function autorizar() {
   aba('Tarefas', COLUNAS);
   aba('Marcações', CAB_MARCACOES);
   aba('Envios', CAB_ENVIOS);
+  agendaDosFeitos(); // pede a permissão de escrever na Agenda e cria a 🏆 Feitos antes de listar as agendas
   const novas = atualizarAgendas(true);
   const listas = (Tasks.Tasklists.list({ maxResults: 100 }).items || []).length;
   Logger.log(`Tudo certo: ${novas} agenda(s) na aba Agendas e ${listas} lista(s) no Google Tasks.`);
@@ -288,7 +293,10 @@ function atualizarAgendas(sempre) {
   const ja = new Set(existentes.map(l => String(l[2])));
   const novas = CalendarApp.getAllCalendars()
     .filter(c => !ja.has(c.getId()))
-    .map(c => [seguro(c.getName()), c.isOwnedByMe() && !c.isHidden(), c.getId(), tipoDaAgenda(c.getName())]);
+    // a 🏆 Feitos é o que eu já fiz: nunca volta pra aba Tarefas como coisa a fazer
+    .map(c => c.getName() === NOME_FEITOS
+      ? [seguro(c.getName()), false, c.getId(), 'aviso']
+      : [seguro(c.getName()), c.isOwnedByMe() && !c.isHidden(), c.getId(), tipoDaAgenda(c.getName())]);
   if (novas.length) a.getRange(a.getLastRow() + 1, 1, novas.length, 4).setValues(novas);
   if (a.getLastRow() > 1) {
     a.getRange(2, 2, a.getLastRow() - 1, 1).insertCheckboxes();
@@ -409,4 +417,54 @@ function enviar(p) {
     PropertiesService.getScriptProperties().setProperty('niveis', JSON.stringify(niveis));
   }
   return { ok: true, tarefas: valores.length };
+}
+
+/* ---------- grandes feitos (o PC, desde 03/12) ---------- */
+
+/** A agenda 🏆 Feitos: guardada nas propriedades do script; se não existe (ou foi apagada), é criada. */
+function agendaDosFeitos() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('agendaFeitos');
+  let cal = id ? CalendarApp.getCalendarById(id) : null;
+  if (!cal) cal = CalendarApp.getCalendarsByName(NOME_FEITOS)[0] || null;
+  if (!cal) cal = CalendarApp.createCalendar(NOME_FEITOS, { color: CalendarApp.Color.YELLOW, summary: 'O que eu terminei, no horário em que trabalhei, com a nota no nome (task-tracker, feitos.cjs).' });
+  props.setProperty('agendaFeitos', cal.getId());
+  return cal;
+}
+
+/**
+ * Põe os feitos na Agenda. Cada evento vem com { chave, titulo, inicio, fim, diaTodo, descricao }: inicio e fim em ISO
+ * (ou 'aaaa-mm-dd' quando é de dia inteiro). A chave fica numa etiqueta do evento ("feito"): se já existe um evento
+ * com ela perto daquela data, ele é atualizado em vez de criar outro (o PC pode mandar de novo sem duplicar).
+ */
+function feitos(p) {
+  if (!Array.isArray(p.eventos) || p.eventos.length > MAX_FEITOS) return { erro: 'lista de feitos inválida' };
+  const cal = agendaDosFeitos();
+  const tz = Session.getScriptTimeZone();
+  let criados = 0, atualizados = 0;
+  for (const e of p.eventos) {
+    const chave = String(e.chave || '').slice(0, 64);
+    if (!chave) continue;
+    const titulo = String(e.titulo || 'Feito').slice(0, 250);
+    const descricao = String(e.descricao || '').slice(0, 8000);
+    const inicio = e.diaTodo ? new Date(String(e.inicio).slice(0, 10) + 'T12:00:00') : new Date(e.inicio);
+    const fim = e.diaTodo ? inicio : new Date(e.fim);
+    if (isNaN(inicio) || isNaN(fim)) continue;
+    const perto = cal.getEvents(new Date(inicio.getTime() - 3 * 864e5), new Date(fim.getTime() + 3 * 864e5));
+    const ev = perto.filter(x => x.getTag('feito') === chave)[0];
+    if (ev) {
+      ev.setTitle(titulo);
+      ev.setDescription(descricao);
+      if (e.diaTodo) ev.setAllDayDate(inicio); else ev.setTime(inicio, fim);
+      atualizados++;
+    } else {
+      const novo = e.diaTodo
+        ? cal.createAllDayEvent(titulo, inicio, { description: descricao })
+        : cal.createEvent(titulo, inicio, fim, { description: descricao });
+      novo.setTag('feito', chave);
+      criados++;
+    }
+  }
+  Logger.log(`Feitos: ${criados} novo(s), ${atualizados} atualizado(s) em ${Utilities.formatDate(new Date(), tz, 'dd/MM HH:mm')}.`);
+  return { ok: true, criados: criados, atualizados: atualizados };
 }

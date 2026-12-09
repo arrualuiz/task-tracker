@@ -1,5 +1,21 @@
 # Histórico do projeto
 
+## 2026-12-09 — A % dos projetos no e-mail de tarefa fechada
+
+- `local/tarefas/avisos.cjs`: o e-mail "✅ Fechou" / "✅ N tarefas fecharam" ganha no fim o "📊 Como ficou": pra cada projeto que aparece nele e pra tudo, a barrinha, a % e quantas de quantas (ex.: `█████████░ 90% · 🌦️ Quem acerta o tempo (27 de 30)`). A conta é a mesma do site: o Financeiro vai pela tabela de códigos.
+- Um teste novo (44 no total).
+
+## 2026-12-03 — Grandes feitos na Agenda
+
+- `local/tarefas/feitos.cjs` (novo): quando fecha uma coisa grande (sprint no texto, 30 min ou mais de conversa, a última tarefa de um grupo "**Sprint ...:**", ou o projeto que virou `Status: terminado`), ela vira evento na agenda 🏆 Feitos. O horário vem das mensagens das conversas citadas no ⏱️ (`~/.claude/projects`), em blocos cortados nas pausas de mais de 30 min; o último bloco leva a nota no nome ("✅ 8,5 · ..."), os de antes "🔨 parte i/n". A descrição traz a conta da nota, o tempo, os dias, os commits feitos nos blocos (em todos os repositórios do `~/dev`) e as conversas.
+- Nota de 0 a 10: 6 por terminar + 2 pelo prazo (ou, sem prazo, pela rapidez do ▶️ ao ✅) + 2 pela constância (em quantos dos dias eu trabalhei nela).
+- `local/tarefas/avisos.cjs`: a volta chama os feitos depois dos e-mails (erro ali não derruba os avisos). O que não sai fica na fila em `~/.config/task-tracker/feitos.json` por 14 dias.
+- `npm run feitos:ver [dias]` mostra os eventos sem mandar; `npm run feitos:passado [dias]` preenche a Agenda pra trás (padrão 60 dias).
+- `apps-script-tarefas/Codigo.gs`: a ação `feitos` (cria a 🏆 Feitos na primeira vez e põe ou atualiza o evento pela etiqueta "feito", sem duplicar) e a 🏆 Feitos entra na aba Agendas desmarcada. O manifesto troca `calendar.readonly` por `calendar`, então o script pede autorização de novo.
+- Os commits da descrição vêm só dos repositórios onde as conversas da tarefa estavam (o `cwd` de cada mensagem); antes entrava qualquer commit do horário, até de outra conversa rodando junto.
+- No ar no mesmo dia (Apps Script versão 7); o `feitos:passado` pôs 90 eventos na 🏆 Feitos, sem duplicar.
+- Oito testes novos (43 no total).
+
 ## 2026-11-16 — Quadro: as áreas dos projetos lado a lado
 
 - `local/tarefas/ler.cjs`: o campo `area` em cada tarefa, da linha `Começou: … · Área: …` do projeto na lista mestra, e `lerAreas`, que dá a área de cada projeto pelo nome. O `sincronizar.cjs` passa pra tabela do financeiro a área da seção que ela substitui, e o `--ver` conta as tarefas por área.

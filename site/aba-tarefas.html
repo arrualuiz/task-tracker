@@ -26,6 +26,13 @@
     lugar só. Projeto com duas áreas fica inteiro na primeira e vira um atalho na outra, pra nada contar duas vezes. O que não
     tem área (as Rápidas e as listas do Google Tasks) fica na coluna "Sem área", no fim. Em cima, uma pílula por área
     com a contagem, que leva até a coluna. No celular o quadro desliza de lado e encaixa numa coluna por vez.
+  - Projetos (desde 02/12): o kanban dos projetos, um cartão por projeto, em duas arrumações pra eu testar e escolher:
+    · Recentes: a coluna é quanto tempo faz que mexi nele (🔥 hoje e ontem, 🟢 nesta semana, 🟡 esfriando, 🧊 parado).
+      Mexer num projeto traz ele pra esquerda, e ele vai indo pra direita conforme fica parado;
+    · Etapas: a coluna é quanto do projeto já fechou (🌱 começando, 🔨 andando, 🏁 reta final, ✅ feito), e ele anda pra
+      direita conforme as tarefas fecham.
+    Os números (feitas, total, último dia com ▶️, ✅ ou ⏱️) vêm da foto do PC (window.TAREFAS.foto.projetos), e o ao vivo
+    ajusta: tarefa marcada no celular conta como feita e traz o projeto pra hoje. Tocar no cartão mostra as abertas.
   Lembrança (tipo da agenda, como a 💘) não é tarefa: aparece no topo do dia, sem caixa, e não conta em nada.
   Cada linha mostra o título, o prazo ou há quanto tempo parou, e o próximo passo em uma linha. Tocar no texto mostra
   o resto (o "Falta" inteiro, as notas, o grupo e quem faz).
@@ -40,13 +47,18 @@
 #aba-tarefas h1{font-size:1.3rem;margin:0;color:#fff}
 #aba-tarefas .estado{color:var(--fraco);font-size:.75rem;margin-top:2px;min-height:1.1em}
 #aba-tarefas .estado.erro{color:var(--laranja)}
-/* visões: cinco botões (desde o Quadro, a letra é um pouco menor pra caberem lado a lado num iPhone de 375 px);
+/* visões: seis botões desde 02/12 (desde o Quadro, a letra é um pouco menor pra caberem lado a lado num iPhone de 375 px);
    embaixo, a busca e o "só as minhas" na mesma linha */
 #aba-tarefas .seg{display:flex;gap:5px;margin-top:12px}
 #aba-tarefas .seg button{flex:1;min-width:0;padding:9px 2px;border-radius:10px;border:1px solid rgba(150,180,220,.18);
   background:transparent;color:var(--fraco);font:inherit;font-size:.85rem;white-space:nowrap}
 #aba-tarefas .seg button[aria-pressed=true]{background:var(--azul);border-color:var(--azul);color:#fff}
 #aba-tarefas .seg .n{opacity:.8;margin-left:4px;font-size:.8em}
+/* com o Projetos (02/12) os seis não cabem num iPhone de 375 px: a barra das visões desliza de lado, e cada botão tem o
+   tamanho do nome (no PC sobra espaço e eles crescem até encher a linha) */
+#aba-tarefas #tf-visao{overflow-x:auto;scrollbar-width:none;margin-right:-16px;padding-right:16px}
+#aba-tarefas #tf-visao::-webkit-scrollbar{display:none}
+#aba-tarefas #tf-visao button{flex:1 0 auto;padding:9px 11px}
 #aba-tarefas .busca{display:flex;gap:6px;margin-top:8px}
 #aba-tarefas .busca input{flex:1;min-width:0;box-sizing:border-box;padding:9px 12px;font:inherit;font-size:1rem;
   color:var(--texto);background:rgba(13,21,38,.7);border:1px solid rgba(150,180,220,.25);border-radius:10px}
@@ -137,6 +149,19 @@
 #aba-tarefas li.f-fazendo,#aba-tarefas .legenda .f-fazendo{box-shadow:inset 3px 0 0 var(--claro)}
 #aba-tarefas li.f-sem,#aba-tarefas .legenda .f-sem{box-shadow:inset 3px 0 0 rgba(150,180,220,.28)}
 #aba-tarefas li.f-ideia,#aba-tarefas .legenda .f-ideia{box-shadow:inset 3px 0 0 #a78bfa}
+/* Projetos: os cartões dentro das colunas do quadro (a mesma régua do Quadro, de lado no celular) */
+#aba-tarefas .seg.sub{margin-top:10px}
+#aba-tarefas .seg.sub button{padding:7px 2px;font-size:.82rem}
+#aba-tarefas .cartao{margin-top:10px;padding:10px 11px;border-radius:12px;background:var(--fundo-card);border:1px solid var(--borda)}
+#aba-tarefas .cartao details{margin:0}
+#aba-tarefas .cartao summary{font-size:.92rem}
+#aba-tarefas .cartao summary::before{display:none}
+#aba-tarefas .cartao .barra{height:6px;border-radius:3px;background:rgba(150,180,220,.15);margin-top:8px;overflow:hidden}
+#aba-tarefas .cartao .barra i{display:block;height:100%;border-radius:3px;background:var(--verde)}
+#aba-tarefas .cartao .info{display:flex;justify-content:space-between;gap:8px;color:var(--fraco);font-size:.74rem;margin-top:5px}
+#aba-tarefas .cartao .tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:.7rem;font-weight:400;
+  color:var(--laranja);border:1px solid rgba(251,191,36,.35)}
+#aba-tarefas .cartao ul{margin-top:8px}
 /* o aviso fica acima da barra de abas, que flutua embaixo (painel/abas.py do financeiro) */
 #aba-tarefas .aviso{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));padding:12px 14px;border-radius:12px;background:#0d2240;
   border:1px solid rgba(150,180,220,.25);color:var(--texto);font-size:.9rem;box-shadow:0 12px 30px rgba(0,0,0,.4);z-index:10}
@@ -164,7 +189,7 @@
 
   /* ---------- estado ---------- */
 
-  const PADRAO = { visao: 'hoje', minhas: false, busca: '', fechados: {}, todas: {} };
+  const PADRAO = { visao: 'hoje', arrumacao: 'recentes', minhas: false, busca: '', fechados: {}, todas: {} };
   let estado = (() => { try { return { ...PADRAO, ...JSON.parse(localStorage.getItem(GUARDA) || '{}') }; } catch { return { ...PADRAO }; } })();
   const guardar = () => { try { localStorage.setItem(GUARDA, JSON.stringify(estado)); } catch { /* sem armazenamento: tudo bem */ } };
 
@@ -417,6 +442,85 @@
     return `<div class="areas">${pilulas}</div>${legenda}<div class="quadro">${colunasHtml}</div>`;
   }
 
+  /* ---------- Projetos: Recentes e Etapas ---------- */
+
+  // Recentes: a coluna pelos dias desde a última vez que mexi (o que passa do último limite fica em 🧊 Parado)
+  const RECENTES = [
+    { chave: 'r:1', titulo: '🔥 Hoje e ontem', ate: 1 },
+    { chave: 'r:2', titulo: '🟢 Nesta semana', ate: 6 },
+    { chave: 'r:3', titulo: '🟡 Esfriando', ate: 20, sub: '7 a 20 dias sem mexer' },
+    { chave: 'r:4', titulo: '🧊 Parado', ate: Infinity, sub: '3 semanas ou mais' },
+  ];
+  // Etapas: a coluna pela parte que já fechou; projeto com "Status: terminado" vai pro ✅ mesmo com sobra
+  const ETAPAS = [
+    { chave: 'e:1', titulo: '🌱 Começando', ate: 25, sub: 'menos de 25% feito' },
+    { chave: 'e:2', titulo: '🔨 Andando', ate: 60, sub: '25% a 59%' },
+    { chave: 'e:3', titulo: '🏁 Reta final', ate: 100, sub: '60% ou mais' },
+    { chave: 'e:4', titulo: '✅ Feito', ate: Infinity },
+  ];
+
+  /**
+   * Os projetos da foto, com o ao vivo por cima: { projeto, emoji, area, status, feitas, total, mexeu, abertas, pct, dias }.
+   * abertas: as tarefas abertas dele agora (as que o App da Web devolveu, sem as marcadas no celular). Se elas forem
+   * menos do que a foto dizia, a diferença conta como feita; se marquei alguma no celular, o projeto vai pra hoje.
+   */
+  function projetos() {
+    const hoje = isoLocal(hojeData());
+    return ((CFG.foto && CFG.foto.projetos) || []).map(p => {
+      const delas = dados.tarefas.filter(t => t.projeto === p.projeto);
+      const abertas = delas.filter(t => !estaFeita(t));
+      const feitas = Math.max(p.feitas, p.total - abertas.length);
+      const mexeu = delas.some(estaFeita) ? hoje : p.mexeu;
+      return { ...p, feitas, mexeu, abertas, pct: p.total ? Math.round(100 * feitas / p.total) : 0, dias: mexeu ? diasEntre(mexeu, hoje) : Infinity };
+    }).filter(p => !estado.busca || norm([p.projeto, p.area].join(' ')).includes(norm(estado.busca)));
+  }
+
+  function projetosHtml() {
+    const ps = projetos();
+    const recentes = estado.arrumacao !== 'etapas';
+    if (!ps.length) return `<p class="vazio">${estado.busca ? 'Nenhum projeto com essa busca.' : 'A foto do PC ainda não trouxe os projetos (ela vem na próxima publicação da página).'}</p>`;
+    const terminado = p => p.status === 'terminado' || (p.total && p.feitas >= p.total);
+    let cols;
+    if (recentes) {
+      // projeto terminado sai dos Recentes: não pede atenção
+      const vivos = ps.filter(p => !terminado(p)).sort((a, b) => a.dias - b.dias || a.projeto.localeCompare(b.projeto));
+      cols = RECENTES.map((c, i) => ({ ...c, itens: vivos.filter(p => p.dias <= c.ate && (i === 0 || p.dias > RECENTES[i - 1].ate)) }));
+    } else {
+      const ordem = (a, b) => b.pct - a.pct || a.dias - b.dias;
+      cols = ETAPAS.map((c, i) => ({ ...c, itens: ps.filter(p => i === 3 ? terminado(p)
+        : !terminado(p) && p.pct < c.ate && (i === 0 || p.pct >= ETAPAS[i - 1].ate)).sort(ordem) }));
+    }
+    const quando = p => p.dias === Infinity ? 'nunca mexi' : p.dias === 0 ? 'mexi hoje' : p.dias === 1 ? 'mexi ontem' : `mexi há ${p.dias} dias`;
+    const cartao = p => {
+      const chave = 'p:' + p.projeto;
+      const aberto = estado.fechados[chave] === false;
+      const g = { chave, semProjeto: true, faixas: true };
+      const ord = (a, b) => etapa(a) - etapa(b) || (a.prazo || '').localeCompare(b.prazo || '') || (a.comecou || '').localeCompare(b.comecou || '');
+      const lista = [...p.abertas].sort(ord);
+      const todos = estado.todas[chave] || lista.length <= QUADRO_POR_PROJETO;
+      const tags = [p.status === 'pausado' && '⏸️ pausado'].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
+      return `<div class="cartao"><details data-g="${esc(chave)}" ${aberto ? 'open' : ''}>
+        <summary>${esc(`${p.emoji} ${p.projeto}`)}${tags}
+          <div class="barra"><i style="width:${p.pct}%"></i></div>
+          <div class="info"><span>${p.feitas} de ${p.total} · ${p.pct}%</span><span>${quando(p)}</span></div></summary>
+        ${lista.length ? `<ul>${(todos ? lista : lista.slice(0, QUADRO_POR_PROJETO)).map(t => linha(t, g)).join('')}${todos ? ''
+          : `<button type="button" class="ver-mais" data-todas="${esc(chave)}">Mostrar as outras ${lista.length - QUADRO_POR_PROJETO}</button>`}</ul>`
+          : '<p class="vazio">Nada aberto.</p>'}</details></div>`;
+    };
+    const sub = `<div class="seg sub" id="tf-arrumacao">
+      <button type="button" data-arr="recentes" aria-pressed="${recentes}">🕒 Recentes</button>
+      <button type="button" data-arr="etapas" aria-pressed="${!recentes}">📈 Etapas</button></div>`;
+    const explica = recentes
+      ? 'O projeto em que mexi por último fica na esquerda e vai pra direita conforme fica parado. Os terminados ficam nas Etapas.'
+      : 'O projeto anda pra direita conforme as tarefas fecham.';
+    const pilulas = cols.map(c => `<button type="button" data-ir="${esc(c.chave)}">${esc(c.titulo)}<span class="n">${c.itens.length}</span></button>`).join('');
+    const colunasHtml = cols.map(c => `<section class="coluna" data-col="${esc(c.chave)}">
+      <h2>${esc(c.titulo)}<span class="n">${c.itens.length}</span></h2>${c.sub ? `<p class="resumo">${esc(c.sub)}</p>` : ''}
+      ${c.itens.length ? c.itens.map(cartao).join('') : '<p class="vazio">Nenhum.</p>'}</section>`).join('');
+    const foto = CFG.foto && CFG.foto.geradoEm ? ` Números da lista de ${quandoFoi(CFG.foto.geradoEm)}.` : '';
+    return `${sub}<p class="legenda">${explica}${foto}</p><div class="areas">${pilulas}</div><div class="quadro">${colunasHtml}</div>`;
+  }
+
   /** Leva o quadro até a coluna (pílula) ou até o projeto dentro dela (atalho), e pisca o alvo pra achar com o olho. */
   function irPara(chave, projeto) {
     const col = [...raiz.querySelectorAll('.coluna')].find(c => c.dataset.col === chave);
@@ -486,7 +590,7 @@
   let posQuadro = 0; // onde o quadro estava de lado: a página redesenha a cada 2 min e não pode voltar pra 1ª coluna
 
   function desenhar() {
-    const gs = estado.visao === 'quadro' ? [] : grupos();
+    const gs = estado.visao === 'quadro' || estado.visao === 'projetos' ? [] : grupos();
     const conta = chave => (gs.find(g => g.chave === chave) || { itens: [] }).itens.length;
     const hoje = isoLocal(hojeData());
     const ts = todas().filter(t => passa(t) && !estaFeita(t) && tipo(t) === 'tarefa');
@@ -498,11 +602,12 @@
       ['tudo', 'Tudo', ts.filter(t => t.origem !== 'agenda').length],
       // sem número: são as mesmas do Tudo, arrumadas por área
       ['quadro', 'Quadro'],
+      ['projetos', 'Projetos'],
     ]);
     $('tf-minhas').setAttribute('aria-pressed', estado.minhas);
 
-    if (estado.visao === 'quadro') {
-      $('tf-lista').innerHTML = quadroHtml();
+    if (estado.visao === 'quadro' || estado.visao === 'projetos') {
+      $('tf-lista').innerHTML = estado.visao === 'quadro' ? quadroHtml() : projetosHtml();
       const q = raiz.querySelector('.quadro');
       if (q && posQuadro) q.scrollLeft = posQuadro;
       return;
@@ -601,7 +706,9 @@
 
   raiz.addEventListener('click', e => {
     const b = e.target.closest('#tf-visao button');
-    if (b) { estado.visao = b.dataset.v; guardar(); desenhar(); window.scrollTo(0, 0); return; }
+    if (b) { estado.visao = b.dataset.v; posQuadro = 0; guardar(); desenhar(); window.scrollTo(0, 0); return; }
+    const arr = e.target.closest('[data-arr]');
+    if (arr) { estado.arrumacao = arr.dataset.arr; posQuadro = 0; guardar(); desenhar(); return; }
     if (e.target.closest('#tf-minhas')) { estado.minhas = !estado.minhas; guardar(); desenhar(); return; }
     const ir = e.target.closest('[data-ir]');
     if (ir) { irPara(ir.dataset.ir, ir.dataset.proj); return; }

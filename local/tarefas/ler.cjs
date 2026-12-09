@@ -50,6 +50,8 @@ function dataSemAno(dia, mes, hoje) {
 
 // "Começou: 11/10/2026 · Status: andando · Área: 🗂️ Organização" → '🗂️ Organização'
 const RE_AREA = /^Começou:.*·\s*Área:\s*(.+?)\s*$/u;
+// "Começou: 11/10/2026 · Status: pausado · ..." → 'pausado'
+const RE_STATUS = /^Começou:.*?Status:\s*([^·\s]+)/u;
 
 /** Tira o emoji e o número do título da seção: "💼 4. GitHub e LinkedIn" → { emoji: '💼', nome: 'GitHub e LinkedIn' }. */
 function tituloDaSecao(titulo) {
@@ -120,6 +122,10 @@ function partesDaLinha(bruto, hoje) {
   const fm = ultimo(/✅\s*(\d{1,2})\/(\d{1,2})/gu);
   const im = ultimo(/▶️?\s*(\d{1,2})\/(\d{1,2})/gu);
 
+  // o dia em que mexi por último: o maior entre o ▶️, o ✅ e os dias do ⏱️ ("[4b8537ed@02/12, ...]")
+  const dias = [im, fm, ...[...t.matchAll(/@(\d{1,2})\/(\d{1,2})/gu)]].filter(Boolean).map(m => dataSemAno(+m[1], +m[2], hoje));
+  const mexeu = dias.sort().pop() || '';
+
   let minutos = 0;
   const tm = t.match(/⏱️?\s*(?:(\d+)h(\d{1,2})|(\d+)\s*min)?\s*\[[^\]]*\]/u);
   if (tm) minutos = tm[1] ? +tm[1] * 60 + +tm[2] : (tm[3] ? +tm[3] : 0);
@@ -145,6 +151,7 @@ function partesDaLinha(bruto, hoje) {
     comecou: im ? dataSemAno(+im[1], +im[2], hoje) : '',
     terminou: fm ? dataSemAno(+fm[1], +fm[2], hoje) : '',
     desistiu: texto.startsWith('~~'),
+    mexeu,
   };
 }
 
@@ -160,13 +167,14 @@ function lerLista(texto, { hoje = diaDeTrabalho(), pular = [] } = {}) {
     let m;
     if ((m = linha.match(/^## (.+)/))) {
       const titulo = m[1].trim();
-      // o placar no topo não é projeto
-      secao = titulo.startsWith('📊') ? null : { ...tituloDaSecao(titulo), area: '' };
+      // o placar no topo não é projeto (só ele: o "📊 21. Curiosidades com dados" também começa com 📊)
+      secao = /^📊\s*Placar/u.test(titulo) ? null : { ...tituloDaSecao(titulo), area: '', status: '' };
       if (secao && pular.some(p => norm(secao.nome).includes(norm(p)))) secao = null;
       etapa = '';
       return;
     }
     if (!secao) return;
+    if ((m = linha.match(RE_STATUS))) secao.status = m[1];
     if ((m = linha.match(RE_AREA))) { secao.area = m[1]; return; }
     if ((m = linha.match(/^\*\*([^*]+?):?\*\*:?\s*$/))) { etapa = m[1]; return; }
     if ((m = linha.match(/^\s*- \[([ xX])\]\s*(.*)$/))) {
@@ -189,6 +197,8 @@ function lerLista(texto, { hoje = diaDeTrabalho(), pular = [] } = {}) {
         rapida: p.rapida,
         area: secao.area,
         _linha: n,
+        _mexeu: p.mexeu,
+        _status: secao.status,
       });
     }
   });
@@ -261,9 +271,29 @@ function lerTabela(texto, projeto, { hoje = diaDeTrabalho() } = {}) {
       area: projeto.area || '',
       _linha: n,
       _codigo: m[1],
+      _mexeu: [iniciou, sit.match(/✅\s*(\d{1,2})\/(\d{1,2})/u)].filter(Boolean).map(x => dataSemAno(+x[1], +x[2], hoje)).sort().pop() || '',
+      _status: projeto.status || '',
     });
   });
   return tarefas;
+}
+
+/**
+ * Um cartão por projeto, pras visões Recentes e Etapas da aba Tarefas (desde 02/12):
+ * { projeto, emoji, area, status, feitas, total, mexeu }. feitas conta as fechadas e as desistidas (as duas saíram do
+ * caminho); mexeu é o último dia com ▶️, ✅ ou ⏱️ em qualquer tarefa do projeto. As Rápidas não são projeto e ficam de fora.
+ */
+function resumirProjetos(tarefas) {
+  const mapa = new Map();
+  for (const t of tarefas) {
+    if (t.projeto === 'Rápidas') continue;
+    if (!mapa.has(t.projeto)) mapa.set(t.projeto, { projeto: t.projeto, emoji: t.emoji, area: t.area, status: t._status || '', feitas: 0, total: 0, mexeu: '' });
+    const p = mapa.get(t.projeto);
+    p.total++;
+    if (t.situacao === 'feita') p.feitas++;
+    if ((t._mexeu || '') > p.mexeu) p.mexeu = t._mexeu;
+  }
+  return [...mapa.values()];
 }
 
 /** Só o que vai pra fora: tira os campos internos (os que começam com "_"). */
@@ -271,4 +301,4 @@ function publico(t) {
   return Object.fromEntries(Object.entries(t).filter(([k]) => !k.startsWith('_')));
 }
 
-module.exports = { lerLista, lerTabela, lerNiveis, lerAreas, publico, diaDeTrabalho, idDaLista, chave, iso, ddmm, dataSemAno };
+module.exports = { resumirProjetos, lerLista, lerTabela, lerNiveis, lerAreas, publico, diaDeTrabalho, idDaLista, chave, iso, ddmm, dataSemAno };

@@ -63,6 +63,23 @@ test('e-mail de fechadas: um só com assunto da tarefa, vários com a conta', ()
   assert.match(emailDeFechadas([{ ...f, sozinha: 'o site responde' }]).assunto, /^🔎/);
 });
 
+test('o e-mail de fechadas traz a % do projeto e de tudo', () => {
+  const f = { projeto: '🌦️ Tempo', texto: 'Fazer a coisa', sozinha: '' };
+  const tarefas = [
+    { emoji: '🌦️', projeto: 'Tempo', situacao: 'feita' },
+    { emoji: '🌦️', projeto: 'Tempo', situacao: 'feita' },
+    { emoji: '🌦️', projeto: 'Tempo', situacao: 'feita' },
+    { emoji: '🌦️', projeto: 'Tempo', situacao: 'aberta' },
+    { emoji: '💰', projeto: 'Financeiro', situacao: 'aberta' },
+  ];
+  const { texto, html } = emailDeFechadas([f], tarefas);
+  assert.match(texto, /📊 Como ficou/);
+  assert.match(texto, /75% · 🌦️ Tempo \(3 de 4\)/);
+  assert.match(texto, /60% · 📋 Tudo \(3 de 5\)/);
+  assert.match(html, /<b>75%<\/b>/);
+  assert.doesNotMatch(emailDeFechadas([f]).texto, /Como ficou/);
+});
+
 test('o segredo em .toml e a mensagem com assunto em UTF-8', () => {
   assert.deepEqual(lerToml('usuario = "a@b.c"\nsenha = "abcd efgh"\n# nada\n'), { usuario: 'a@b.c', senha: 'abcd efgh' });
   const msg = montar({ de: 'a@b.c', para: 'a@b.c', assunto: '✅ Fechou', texto: 'oi', html: '<p>oi</p>' });

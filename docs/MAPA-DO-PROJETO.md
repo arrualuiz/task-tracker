@@ -9,7 +9,15 @@ Criar e acompanhar tarefas no computador e no Chrome do iPhone 11, sem instalar 
 
 ## O que existe no código
 
-### Entrega atual: Quadro, as áreas lado a lado (16/11/2026)
+### Entrega atual: Grandes feitos na Agenda (03/12/2026)
+
+**Implementado:** `local/tarefas/feitos.cjs`, chamado pela volta do `avisos.cjs` (a cada 10 min). O que fecha e é grande (sprint no texto, 30 min ou mais de conversa, a última tarefa de um grupo "Sprint ...", o projeto que virou `Status: terminado`) vira evento na agenda 🏆 Feitos, no horário das mensagens das conversas citadas no ⏱️, com a nota de 0 a 10 no nome e o resumo (conta da nota, tempo, dias, commits, conversas) na descrição. A ação `feitos` do Apps Script cria a agenda e põe o evento sem duplicar (etiqueta "feito" com a chave).
+
+**Decisões:** a 🏆 Feitos fica fora da aba Tarefas (entra na aba Agendas desmarcada), porque é o que já foi feito. Pausa de mais de 30 min corta o bloco (a regra do `diario.py`); nos dias antes do ✅ só entra bloco de 15 min ou mais. Nota = 6 por terminar + 2 pelo prazo (ou pela rapidez, sem prazo) + 2 pela constância.
+
+**No ar desde 03/12** (Apps Script versão 7, com a Agenda com escrita). O `feitos:passado` preencheu os últimos 60 dias: 90 eventos, 35 com nota. Os commits da descrição são só dos repositórios onde as conversas da tarefa estavam.
+
+### Entrega anterior: Quadro, as áreas lado a lado (16/11/2026)
 
 **Implementado:** a visão Quadro da aba ✅ Tarefas, depois do Tudo. Uma coluna por área (a linha `Área:` de cada projeto da lista mestra; a tabela do financeiro pega a da seção que ela substitui), na ordem em que aparecem, com "Sem área" (as Rápidas e as listas do Google Tasks) no fim. Na coluna: o resumo por etapa (com prazo, fazendo, a fazer, ideia ou decidir) e os projetos, cada um com as 4 primeiras tarefas e o "Mostrar as outras". A faixa na esquerda da tarefa diz a etapa (vermelha quando o prazo passou). Na frente, a coluna 🔴 Vence agora (prazo vencido ou nos próximos 3 dias), tirada das áreas. Projeto com duas áreas fica inteiro na primeira e vira um atalho na outra. As pílulas no topo levam até a coluna. No celular o quadro desliza de lado e encaixa numa coluna; a posição fica guardada quando a página redesenha. A busca também procura pela área.
 

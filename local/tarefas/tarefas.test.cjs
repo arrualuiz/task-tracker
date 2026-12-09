@@ -2,7 +2,7 @@
 // Testes da leitura e da volta das marcações, com uma lista e uma tabela inventadas (nada real é lido ou mudado).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { lerLista, lerTabela, lerNiveis, lerAreas, idDaLista } = require('./ler.cjs');
+const { lerLista, lerTabela, lerNiveis, lerAreas, idDaLista, resumirProjetos } = require('./ler.cjs');
 const { aplicar } = require('./aplicar.cjs');
 
 const HOJE = new Date(2026, 10, 8); // 08/11/2026
@@ -203,4 +203,32 @@ test('prazo com o dia da semana antes da data: "**Até seg 16/11 23h59, ...**"',
   const [com, sem] = lerLista('## 🐧 8. Linux e faculdade\n- [ ] 🙋🤖 🎯1 **Até seg 16/11 23h59, Segurança da TI: AS1** (questionário)\n- [ ] 🙋 **Até qua. 18/11, ProUni.**\n', { hoje: HOJE });
   assert.equal(com.prazo, '2026-11-16');
   assert.equal(sem.prazo, '2026-11-18');
+});
+
+test('projetos: feitas, total, status e o último dia em que mexi (▶️, ✅ ou ⏱️); as Rápidas ficam de fora', () => {
+  const texto = `## 📊 Placar (02/12/2026)
+- [ ] do placar
+
+## ⚡ Rápidas
+- [ ] 🙋 rápida ▶️ 30/11
+
+## 🧪 1. Projeto A
+
+Começou: 01/10/2026 · Status: pausado · Área: 🗂️ Organização
+
+- [x] 🤖 feita ✅ 05/11
+- [ ] 🤖 mexida depois ⏱️ 3min [abcd1234@20/11, ef567890@25/11] ▶️ 12/11
+- [ ] 🙋 nunca comecei
+
+## 📊 2. Curiosidades com dados
+
+Começou: 01/11/2026 · Status: andando · Área: 💼 Carreira
+
+- [x] 🤖 a única ✅ 10/11
+`;
+  const ps = resumirProjetos(lerLista(texto, { hoje: new Date(2026, 11, 2) }));
+  assert.deepEqual(ps.map(p => p.projeto), ['Projeto A', 'Curiosidades com dados']);
+  const [a, c] = ps;
+  assert.deepEqual([a.feitas, a.total, a.status, a.mexeu, a.area], [1, 3, 'pausado', '2026-11-25', '🗂️ Organização']);
+  assert.deepEqual([c.feitas, c.total, c.mexeu], [1, 1, '2026-11-10']);
 });
