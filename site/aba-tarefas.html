@@ -174,6 +174,28 @@
 #aba-tarefas .quadro.projetos li .meta,#aba-tarefas .quadro.projetos li .passo{font-size:.88rem}
 #aba-tarefas .quadro.projetos .ver-mais{font-size:.95rem}
 @media (min-width:900px){#aba-tarefas .quadro.projetos .coluna{flex:1 0 400px}}
+/* zoom dos Projetos: − visão geral, normal, + de perto; e o foco num projeto só */
+#aba-tarefas .zoom{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px;color:var(--fraco);font-size:.85rem}
+#aba-tarefas .zoom button{width:40px;height:36px;border-radius:10px;border:1px solid var(--borda);background:var(--fundo-card);color:#fff;font:inherit;font-size:1.3rem;cursor:pointer}
+#aba-tarefas .zoom button:disabled{opacity:.3;cursor:default}
+#aba-tarefas .zoom span{min-width:76px;text-align:center}
+#aba-tarefas .cartao{position:relative}
+#aba-tarefas .cartao .lupa{position:absolute;top:8px;right:8px;z-index:1;padding:4px 7px;border-radius:9px;border:0;background:rgba(150,180,220,.1);cursor:pointer;font-size:.9rem}
+#aba-tarefas .cartao summary{padding-right:34px}
+#aba-tarefas .quadro.projetos.z1 .coluna{flex:0 0 min(46vw,230px);padding:10px 8px}
+#aba-tarefas .quadro.projetos.z1 .coluna h2{font-size:.92rem}
+#aba-tarefas .quadro.projetos.z1 .coluna .resumo{display:none}
+#aba-tarefas .quadro.projetos.z1 .cartao{padding:9px 9px;margin-top:8px}
+#aba-tarefas .quadro.projetos.z1 .cartao summary{font-size:.9rem}
+#aba-tarefas .quadro.projetos.z1 .cartao .info{font-size:.72rem}
+#aba-tarefas .quadro.projetos.z1 .cartao ul,#aba-tarefas .quadro.projetos.z1 .cartao .vazio{display:none}
+#aba-tarefas .quadro.projetos.z3 .coluna{flex:0 0 min(96vw,720px)}
+#aba-tarefas .quadro.projetos.z3 .cartao summary{font-size:1.3rem}
+#aba-tarefas .quadro.projetos.z3 li .txt{font-size:1.15rem;-webkit-line-clamp:unset;display:block}
+#aba-tarefas .quadro.projetos.z3 li .meta,#aba-tarefas .quadro.projetos.z3 li .passo{font-size:.95rem;white-space:normal}
+#aba-tarefas .quadro.projetos.foco .coluna{flex:1 1 auto;max-width:900px;margin:0 auto}
+#aba-tarefas .foco-barra{margin-top:10px}
+#aba-tarefas .foco-barra .voltar{padding:9px 14px;border-radius:11px;border:1px solid var(--borda);background:var(--fundo-card);color:#fff;font:inherit;font-size:.95rem;cursor:pointer}
 /* o aviso fica acima da barra de abas, que flutua embaixo (painel/abas.py do financeiro) */
 #aba-tarefas .aviso{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));padding:12px 14px;border-radius:12px;background:#0d2240;
   border:1px solid rgba(150,180,220,.25);color:var(--texto);font-size:.9rem;box-shadow:0 12px 30px rgba(0,0,0,.4);z-index:10}
@@ -201,7 +223,7 @@
 
   /* ---------- estado ---------- */
 
-  const PADRAO = { visao: 'hoje', arrumacao: 'recentes', minhas: false, busca: '', fechados: {}, todas: {} };
+  const PADRAO = { visao: 'hoje', arrumacao: 'recentes', minhas: false, busca: '', fechados: {}, todas: {}, zoom: 2, foco: '' };
   let estado = (() => { try { return { ...PADRAO, ...JSON.parse(localStorage.getItem(GUARDA) || '{}') }; } catch { return { ...PADRAO }; } })();
   const guardar = () => { try { localStorage.setItem(GUARDA, JSON.stringify(estado)); } catch { /* sem armazenamento: tudo bem */ } };
 
@@ -511,9 +533,11 @@
       const g = { chave, semProjeto: true, faixas: true };
       const ord = (a, b) => etapa(a) - etapa(b) || (a.prazo || '').localeCompare(b.prazo || '') || (a.comecou || '').localeCompare(b.comecou || '');
       const lista = [...p.abertas].sort(ord);
-      const todos = estado.todas[chave] || lista.length <= QUADRO_POR_PROJETO;
+      const emFoco = estado.foco === p.projeto;
+      const todos = emFoco || estado.todas[chave] || lista.length <= QUADRO_POR_PROJETO;
       const tags = [p.status === 'pausado' && '⏸️ pausado'].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
-      return `<div class="cartao"><details data-g="${esc(chave)}" ${aberto ? 'open' : ''}>
+      const lupa = emFoco ? '' : `<button type="button" class="lupa" data-foco="${esc(p.projeto)}" title="Ver só este projeto, com tudo" aria-label="Ver só ${esc(p.projeto)}">🔍</button>`;
+      return `<div class="cartao">${lupa}<details data-g="${esc(chave)}" ${aberto || emFoco ? 'open' : ''}>
         <summary>${esc(`${p.emoji} ${p.projeto}`)}${tags}
           <div class="barra"><i style="width:${p.pct}%"></i></div>
           <div class="info"><span>${p.feitas} de ${p.total} · ${p.pct}%</span><span>${quando(p)}</span></div></summary>
@@ -521,6 +545,16 @@
           : `<button type="button" class="ver-mais" data-todas="${esc(chave)}">Mostrar as outras ${lista.length - QUADRO_POR_PROJETO}</button>`}</ul>`
           : '<p class="vazio">Nada aberto.</p>'}</details></div>`;
     };
+    // Zoom (pedido de 09/12): 1 = visão geral (só o nome e a barra, colunas estreitas), 2 = normal, 3 = perto (letra grande e tudo).
+    // A 🔍 de um cartão abre só aquele projeto, com todas as tarefas; "← todos" volta.
+    const zoom = [1, 2, 3].includes(estado.zoom) ? estado.zoom : 2;
+    const lentes = `<div class="zoom" id="tf-zoom"><button type="button" data-zoom="-1" ${zoom === 1 ? 'disabled' : ''} aria-label="Afastar">−</button>
+      <span>${['', 'visão geral', 'normal', 'de perto'][zoom]}</span><button type="button" data-zoom="1" ${zoom === 3 ? 'disabled' : ''} aria-label="Aproximar">+</button></div>`;
+    const focado = estado.foco && ps.find(p => p.projeto === estado.foco);
+    if (focado) {
+      return `<div class="foco-barra"><button type="button" class="voltar" data-foco="">← todos os projetos</button></div>
+        <div class="quadro projetos z3 foco"><section class="coluna">${cartao(focado)}</section></div>`;
+    }
     const sub = `<div class="seg sub" id="tf-arrumacao">
       <button type="button" data-arr="recentes" aria-pressed="${recentes}">🕒 Recentes</button>
       <button type="button" data-arr="etapas" aria-pressed="${!recentes}">📈 Etapas</button></div>`;
@@ -532,7 +566,7 @@
       <h2>${esc(c.titulo)}<span class="n">${c.itens.length}</span></h2>${c.sub ? `<p class="resumo">${esc(c.sub)}</p>` : ''}
       ${c.itens.length ? c.itens.map(cartao).join('') : '<p class="vazio">Nenhum.</p>'}</section>`).join('');
     const foto = CFG.foto && CFG.foto.geradoEm ? ` Números da lista de ${quandoFoi(CFG.foto.geradoEm)}.` : '';
-    return `${sub}<p class="legenda">${explica}${foto}</p><div class="areas">${pilulas}</div><div class="quadro projetos">${colunasHtml}</div>`;
+    return `${sub}<p class="legenda">${explica}${foto}</p><div class="areas">${pilulas}</div>${lentes}<div class="quadro projetos z${zoom}">${colunasHtml}</div>`;
   }
 
   /** Leva o quadro até a coluna (pílula) ou até o projeto dentro dela (atalho), e pisca o alvo pra achar com o olho. */
@@ -721,6 +755,10 @@
   raiz.addEventListener('click', e => {
     const b = e.target.closest('#tf-visao button');
     if (b) { estado.visao = b.dataset.v; posQuadro = 0; guardar(); desenhar(); window.scrollTo(0, 0); return; }
+    const zb = e.target.closest('[data-zoom]');
+    if (zb) { estado.zoom = Math.min(3, Math.max(1, (estado.zoom || 2) + Number(zb.dataset.zoom))); posQuadro = 0; guardar(); desenhar(); return; }
+    const fc = e.target.closest('[data-foco]');
+    if (fc) { estado.foco = fc.dataset.foco; posQuadro = 0; guardar(); desenhar(); window.scrollTo(0, 0); return; }
     const arr = e.target.closest('[data-arr]');
     if (arr) { estado.arrumacao = arr.dataset.arr; posQuadro = 0; guardar(); desenhar(); return; }
     if (e.target.closest('#tf-minhas')) { estado.minhas = !estado.minhas; guardar(); desenhar(); return; }
