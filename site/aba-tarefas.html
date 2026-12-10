@@ -492,8 +492,10 @@
     }
     const quando = p => p.dias === Infinity ? 'nunca mexi' : p.dias === 0 ? 'mexi hoje' : p.dias === 1 ? 'mexi ontem' : `mexi há ${p.dias} dias`;
     const cartao = p => {
-      const chave = 'p:' + p.projeto;
-      const aberto = estado.fechados[chave] === false;
+      // aberto por padrão (desde 09/12), mostrando as 4 próximas: prazo, depois as começadas, as sem começar e as ideias;
+      // a chave "pj:" é nova pra não herdar o fechado de antes, quando o cartão nascia fechado
+      const chave = 'pj:' + p.projeto;
+      const aberto = estado.fechados[chave] !== true;
       const g = { chave, semProjeto: true, faixas: true };
       const ord = (a, b) => etapa(a) - etapa(b) || (a.prazo || '').localeCompare(b.prazo || '') || (a.comecou || '').localeCompare(b.comecou || '');
       const lista = [...p.abertas].sort(ord);
