@@ -7,6 +7,9 @@
  *   node local/tarefas/avisos.cjs --ver              # mostra o resumo do dia e as conferências, sem mandar nada
  *   node local/tarefas/avisos.cjs --diario           # manda o resumo do dia agora
  *   node local/tarefas/avisos.cjs --configurar-email # guarda o Gmail e a senha de app e manda um e-mail de teste
+ *   node local/tarefas/avisos.cjs --comecei          # 🌅 o e-mail do começo do dia (uma vez por dia; --forcar manda de novo)
+ *   node local/tarefas/avisos.cjs --terminei         # 🌙 o e-mail do fim do dia, no fechamento (ver dia.cjs)
+ *   (--ver-comecei e --ver-terminei mostram o texto sem mandar nem guardar)
  *
  * A volta:
  * 1. Conferências: o arquivo de conferências (padrão: rascunhos-e-anotacoes/conferencias.json, fora deste repositório
@@ -22,6 +25,8 @@
  * 4. Grandes feitos (desde 03/12): o que fechou e é grande (sprint, 30 min ou mais, projeto terminado) vira evento na
  *    agenda 🏆 Feitos, com a nota no nome. Ver feitos.cjs.
  *
+ * 5. O dia (desde 09/12): se o dia virou sem o 🌙 Terminei e teve 🌅 Comecei, a volta manda o do dia anterior sozinha.
+ *
  * Sem o Gmail configurado, as voltas continuam guardando o que fechou e os e-mails ficam na fila (até 2 dias).
  */
 const fs = require('node:fs');
@@ -32,6 +37,7 @@ const { lerConfig, lerTudo, casa, gravarArquivo } = require('./sincronizar.cjs')
 const { diaDeTrabalho, dataSemAno, iso, ddmm } = require('./ler.cjs');
 const { marcarLinhaDaLista, marcarLinhaDaTabela } = require('./aplicar.cjs');
 const correio = require('./correio.cjs');
+const dia = require('./dia.cjs');
 
 const PASTA = path.join(os.homedir(), '.config', 'task-tracker');
 const ESTADO = path.join(PASTA, 'avisos.json');
@@ -176,34 +182,41 @@ function detectar(situacoes, tarefas, hoje, sozinhas = new Map()) {
 }
 
 /** Quanto já está feito: de cada projeto que aparece no e-mail e de tudo. Ex.: "🌦️ Quem acerta... 27 de 30 (90%)". */
-function porcentagens(lista, tarefas) {
+function porcentagens(lista, tarefas, antes = null) {
   if (!tarefas.length) return [];
   const conta = filtro => {
     const ts = tarefas.filter(filtro);
     const feitas = ts.filter(t => t.situacao === 'feita').length;
     return { feitas, total: ts.length, pct: ts.length ? Math.round(100 * feitas / ts.length) : 0 };
   };
+  // +N desde o 🌅 Comecei do dia (a foto do dia.cjs)
+  const mais = (nome, feitas) => {
+    if (!antes) return 0;
+    if (nome === '📋 Tudo') return feitas - antes.feitas.length;
+    return antes.projetos[nome] ? feitas - antes.projetos[nome].feitas : 0;
+  };
   const barra = pct => '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
   const projetos = [...new Set(lista.map(f => f.projeto))];
   return [
     ...projetos.map(p => ({ nome: p, ...conta(t => `${t.emoji} ${t.projeto}`.trim() === p) })),
     { nome: '📋 Tudo', ...conta(() => true) },
-  ].filter(x => x.total).map(x => ({ ...x, barra: barra(x.pct) }));
+  ].filter(x => x.total).map(x => ({ ...x, barra: barra(x.pct), mais: mais(x.nome, x.feitas) }));
 }
 
-function emailDeFechadas(lista, tarefas = []) {
+function emailDeFechadas(lista, tarefas = [], antes = null) {
   const linha = f => `${f.sozinha ? '🔎' : '✅'} ${f.projeto} · ${f.texto}${f.sozinha ? ` (conferido sozinho: ${f.sozinha})` : ''}`;
   const assunto = lista.length === 1
     ? `${lista[0].sozinha ? '🔎' : '✅'} Fechou: ${limpo(lista[0].texto, 70)}`
     : `✅ ${lista.length} tarefas fecharam`;
-  const pcts = porcentagens(lista, tarefas);
-  const pctTexto = x => `${x.barra} ${x.pct}% · ${x.nome} (${x.feitas} de ${x.total})`;
+  const pcts = porcentagens(lista, tarefas, antes);
+  const maisTexto = x => (x.mais > 0 ? ` +${x.mais} hoje` : '');
+  const pctTexto = x => `${x.barra} ${x.pct}% · ${x.nome} (${x.feitas} de ${x.total})${maisTexto(x)}`;
   const texto = lista.map(linha).join('\n')
     + (pcts.length ? `\n\n📊 Como ficou\n${pcts.map(pctTexto).join('\n')}` : '');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${lista.map(f =>
     `<p>${f.sozinha ? '🔎' : '✅'} <b>${esc(f.projeto)}</b><br>${esc(f.texto)}${f.sozinha ? `<br><i style="color:#555">Conferido sozinho: ${esc(f.sozinha)}</i>` : ''}</p>`).join('')}`
     + (pcts.length ? `<h3 style="margin:18px 0 6px">📊 Como ficou</h3>${pcts.map(x =>
-      `<div><span style="font-family:monospace;color:#1b7f3b">${x.barra}</span> <b>${x.pct}%</b> · ${esc(x.nome)} <span style="color:#888">(${x.feitas} de ${x.total})</span></div>`).join('')}` : '')
+      `<div><span style="font-family:monospace;color:#1b7f3b">${x.barra}</span> <b>${x.pct}%</b> · ${esc(x.nome)} <span style="color:#888">(${x.feitas} de ${x.total})</span>${x.mais > 0 ? ` <b style="color:#1b7f3b">+${x.mais} hoje</b>` : ''}</div>`).join('')}` : '')
     + `</div>`;
   return { assunto, texto, html };
 }
@@ -299,7 +312,8 @@ async function volta({ forcarResumo = false } = {}) {
   if (segredo && estado.fila.length) {
     const envios = estado.fila.length <= 3 ? estado.fila.map(f => [f]) : [estado.fila];
     const ficaram = [];
-    for (const lote of envios) if (!(await mandar(segredo, emailDeFechadas(lote, tarefas)))) ficaram.push(...lote);
+    const comecei = (dia.lerEstado().fotos || []).filter(f => f.tipo === 'comecei' && f.dia === iso(hoje)).pop() || null;
+    for (const lote of envios) if (!(await mandar(segredo, emailDeFechadas(lote, tarefas, comecei)))) ficaram.push(...lote);
     estado.fila = ficaram;
   }
 
@@ -311,9 +325,67 @@ async function volta({ forcarResumo = false } = {}) {
     }
   }
   gravarEstado(estado);
+  // 5. o 🌙 Terminei que ficou faltando (o dia virou sem o fechamento)
+  try { await terminarOntemSeFaltou(cfg, tarefas, agora, segredo); } catch (e) { console.log(`… terminei de ontem: ${e.message}`); }
   // 4. grandes feitos na Agenda (feitos.cjs): o que fechou agora e é grande vira evento na 🏆 Feitos
   try { await require('./feitos.cjs').depoisDaVolta(cfg, tarefas, novas, { agora }); } catch (e) { console.log(`… feitos na Agenda: ${e.message}`); }
   if (!novas.length && !sozinhas.size) console.log(`✔ ${tarefas.filter(t => t.situacao !== 'feita').length} abertas, nada fechou desde a última volta.`);
+}
+
+// ---------- 5. o começo e o fim do dia (dia.cjs) ----------
+
+function prazosAteAmanha(tarefas, hoje) {
+  const hojeIso = iso(hoje);
+  return tarefas.filter(t => t.situacao !== 'feita').map(t => ({ t, p: prazoDe(t, hoje) }))
+    .filter(x => x.p && dias(hojeIso, x.p) <= 1 && dias(hojeIso, x.p) >= -7).sort((a, b) => a.p.localeCompare(b.p));
+}
+
+/** 🌅 Comecei: uma vez por dia de trabalho (o pendencias.py chama em toda conversa nova). */
+async function comecei({ forcar = false, soVer = false } = {}) {
+  const cfg = lerConfig();
+  const agora = new Date();
+  const hoje = diaDeTrabalho(agora);
+  const estado = dia.lerEstado();
+  // uma vez por dia, e nunca depois do 🌙 do mesmo dia (uma conversa à 00h30 ainda é o dia anterior)
+  if (!forcar && !soVer && (dia.jaMandou(estado, 'comecei', hoje) || dia.jaMandou(estado, 'terminei', hoje))) return console.log(`✔ O 🌅 de ${ddmm(hoje)} já foi (ou o dia já fechou).`);
+  const tarefas = lerComLinhas(cfg);
+  const ontemDia = new Date(hoje.getTime() - DIA);
+  const ontemFotos = (estado.fotos || []).filter(f => f.dia === iso(ontemDia));
+  const ontem = { diario: dia.lerDiario(ontemDia), saldo: null };
+  if (ontemFotos.length) {
+    const base = ontemFotos.find(f => f.tipo === 'comecei') || ontemFotos[0];
+    ontem.saldo = dia.diferenca(base, tarefas, ontemDia);
+  }
+  const email = dia.emailComecei(tarefas, dia.base(estado, 'comecei', hoje), agora, hoje, { prazos: prazosAteAmanha(tarefas, hoje), ontem });
+  if (soVer) return console.log(`${email.assunto}\n\n${email.texto}`);
+  if (await mandar(correio.lerSegredo(), email)) {
+    estado.fotos = [...(estado.fotos || []), dia.foto(tarefas, agora, 'comecei', hoje)];
+    dia.gravarEstado(estado);
+  }
+}
+
+/** 🌙 Terminei: no fechamento (depois do diario.py, que grava o tempo, as perguntas e os commits do dia). */
+async function terminei({ soVer = false, sozinho = false, quando = new Date(), tarefas = null, cfg = lerConfig() } = {}) {
+  const agora = new Date();
+  const hoje = diaDeTrabalho(quando);
+  const estado = dia.lerEstado();
+  tarefas = tarefas || lerComLinhas(cfg);
+  const email = dia.emailTerminei(tarefas, dia.base(estado, 'terminei', hoje), agora, hoje, { diario: dia.lerDiario(hoje), sozinho });
+  if (soVer) return console.log(`${email.assunto}\n\n${email.texto}`);
+  if (await mandar(correio.lerSegredo(), email)) {
+    estado.fotos = [...(estado.fotos || []), dia.foto(tarefas, agora, 'terminei', hoje)];
+    dia.gravarEstado(estado);
+  }
+}
+
+/** O dia anterior teve 🌅 e não teve 🌙: manda o 🌙 dele agora (o fechamento ficou esquecido). */
+async function terminarOntemSeFaltou(cfg, tarefas, agora, segredo) {
+  if (!segredo) return;
+  const ontem = new Date(diaDeTrabalho(agora).getTime() - DIA);
+  const estado = dia.lerEstado();
+  if (dia.jaMandou(estado, 'comecei', ontem) && !dia.jaMandou(estado, 'terminei', ontem)) {
+    await terminei({ sozinho: true, quando: new Date(ontem.getTime() + 12 * 3600e3), tarefas, cfg });
+  }
 }
 
 function ver() {
@@ -365,6 +437,8 @@ async function main() {
   try {
     if (args.includes('--ver')) return ver();
     if (args.includes('--configurar-email')) return await configurarEmail();
+    if (args.includes('--comecei') || args.includes('--ver-comecei')) return await comecei({ forcar: args.includes('--forcar'), soVer: args.includes('--ver-comecei') });
+    if (args.includes('--terminei') || args.includes('--ver-terminei')) return await terminei({ soVer: args.includes('--ver-terminei') });
     await volta({ forcarResumo: args.includes('--diario') });
   } catch (e) {
     console.error(`✘ ${e.message}`);
