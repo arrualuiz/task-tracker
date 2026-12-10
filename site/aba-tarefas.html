@@ -517,7 +517,9 @@
     let cols;
     if (recentes) {
       // projeto terminado sai dos Recentes: não pede atenção
-      const vivos = ps.filter(p => !terminado(p)).sort((a, b) => a.dias - b.dias || a.projeto.localeCompare(b.projeto));
+      // dentro de cada coluna: os 5 do foco primeiro, depois a rotina, depois a gaveta (09/12)
+      const peso = p => (!p.status || p.status === 'andando') ? 0 : p.status === 'rotina' ? 1 : 2;
+      const vivos = ps.filter(p => !terminado(p)).sort((a, b) => peso(a) - peso(b) || a.dias - b.dias || a.projeto.localeCompare(b.projeto));
       cols = RECENTES.map((c, i) => ({ ...c, itens: vivos.filter(p => p.dias <= c.ate && (i === 0 || p.dias > RECENTES[i - 1].ate)) }));
     } else {
       const ordem = (a, b) => b.pct - a.pct || a.dias - b.dias;
@@ -535,7 +537,7 @@
       const lista = [...p.abertas].sort(ord);
       const emFoco = estado.foco === p.projeto;
       const todos = emFoco || estado.todas[chave] || lista.length <= QUADRO_POR_PROJETO;
-      const tags = [p.status === 'pausado' && '⏸️ pausado'].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
+      const tags = [(!p.status || p.status === 'andando') && '🎯 foco', p.status === 'rotina' && '🔁 rotina', p.status === 'pausado' && '⏸️ gaveta'].filter(Boolean).map(t => `<span class="tag">${t}</span>`).join('');
       const lupa = emFoco ? '' : `<button type="button" class="lupa" data-foco="${esc(p.projeto)}" title="Ver só este projeto, com tudo" aria-label="Ver só ${esc(p.projeto)}">🔍</button>`;
       return `<div class="cartao">${lupa}<details data-g="${esc(chave)}" ${aberto || emFoco ? 'open' : ''}>
         <summary>${esc(`${p.emoji} ${p.projeto}`)}${tags}
