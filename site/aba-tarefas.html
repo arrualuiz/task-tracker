@@ -162,6 +162,18 @@
 #aba-tarefas .cartao .tag{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:.7rem;font-weight:400;
   color:var(--laranja);border:1px solid rgba(251,191,36,.35)}
 #aba-tarefas .cartao ul{margin-top:8px}
+/* Projetos (Recentes e Etapas): cartões maiores e letra de ler no celular (09/12) */
+#aba-tarefas .quadro.projetos .coluna{flex:0 0 min(94vw,440px);padding:14px 12px 16px}
+#aba-tarefas .quadro.projetos .coluna h2{font-size:1.15rem}
+#aba-tarefas .quadro.projetos .coluna .resumo{font-size:.85rem}
+#aba-tarefas .quadro.projetos .cartao{padding:14px 14px;margin-top:14px}
+#aba-tarefas .quadro.projetos .cartao summary{font-size:1.12rem}
+#aba-tarefas .quadro.projetos .cartao .barra{height:8px}
+#aba-tarefas .quadro.projetos .cartao .info{font-size:.88rem}
+#aba-tarefas .quadro.projetos li .txt{font-size:1.05rem;line-height:1.4;-webkit-line-clamp:4}
+#aba-tarefas .quadro.projetos li .meta,#aba-tarefas .quadro.projetos li .passo{font-size:.88rem}
+#aba-tarefas .quadro.projetos .ver-mais{font-size:.95rem}
+@media (min-width:900px){#aba-tarefas .quadro.projetos .coluna{flex:1 0 400px}}
 /* o aviso fica acima da barra de abas, que flutua embaixo (painel/abas.py do financeiro) */
 #aba-tarefas .aviso{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));padding:12px 14px;border-radius:12px;background:#0d2240;
   border:1px solid rgba(150,180,220,.25);color:var(--texto);font-size:.9rem;box-shadow:0 12px 30px rgba(0,0,0,.4);z-index:10}
@@ -520,7 +532,7 @@
       <h2>${esc(c.titulo)}<span class="n">${c.itens.length}</span></h2>${c.sub ? `<p class="resumo">${esc(c.sub)}</p>` : ''}
       ${c.itens.length ? c.itens.map(cartao).join('') : '<p class="vazio">Nenhum.</p>'}</section>`).join('');
     const foto = CFG.foto && CFG.foto.geradoEm ? ` Números da lista de ${quandoFoi(CFG.foto.geradoEm)}.` : '';
-    return `${sub}<p class="legenda">${explica}${foto}</p><div class="areas">${pilulas}</div><div class="quadro">${colunasHtml}</div>`;
+    return `${sub}<p class="legenda">${explica}${foto}</p><div class="areas">${pilulas}</div><div class="quadro projetos">${colunasHtml}</div>`;
   }
 
   /** Leva o quadro até a coluna (pílula) ou até o projeto dentro dela (atalho), e pisca o alvo pra achar com o olho. */
