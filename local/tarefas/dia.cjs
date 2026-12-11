@@ -22,6 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { resumirProjetos, dataSemAno, iso, ddmm } = require('./ler.cjs');
+const { etiquetaHtml } = require('./pastas.cjs');
 
 const ESTADO = path.join(os.homedir(), '.config', 'task-tracker', 'dia.json');
 const DIARIO = path.join(os.homedir(), 'dev', 'projetos', 'rascunhos-e-anotacoes', 'DIARIO.md');
@@ -191,7 +192,7 @@ function montar(assunto, topo, secoes) {
   return { assunto, texto, html };
 }
 
-const nomeTarefa = t => `${t.emoji} ${esc(curto(semMarkdown(t.texto), 110))}`;
+const nomeTarefa = t => `${t.emoji} ${etiquetaHtml(t)}${esc(curto(semMarkdown(t.texto), 110))}`;
 
 /** As métricas no formato do placar: o placar e o resumo do dia (do DIARIO.md). */
 function metricas(tarefas, hoje, diario, { fechou, abriu }) {
@@ -228,9 +229,9 @@ function emailComecei(tarefas, antes, agora, hoje, { prazos = [], ontem = null, 
   ].filter(Boolean);
   const ontemItens = ontem ? metricas(tarefas, new Date(hoje.getTime() - DIA), ontem.diario, ontem.saldo || {}).slice(1) : [];
   const secoes = [
-    { titulo: '⏰ Prazo vencido ou até amanhã', itens: prazos.map(({ t, p }) => `<b>${ddmm(new Date(p + 'T12:00'))}</b> · ${t.emoji} ${tarefaHtml(t)}`) },
+    { titulo: '⏰ Prazo vencido ou até amanhã', itens: prazos.map(({ t, p }) => `<b>${ddmm(new Date(p + 'T12:00'))}</b> · ${t.emoji} ${etiquetaHtml(t)}${tarefaHtml(t)}`) },
     { titulo: `⏩ Dá pra matar em segundos (${tarefas.filter(t => t.situacao !== 'feita' && rapida(t)).length})`,
-      itens: tarefas.filter(t => t.situacao !== 'feita' && rapida(t)).map(t => `${t.emoji} ${tarefaHtml(t)}`) },
+      itens: tarefas.filter(t => t.situacao !== 'feita' && rapida(t)).map(t => `${t.emoji} ${etiquetaHtml(t)}${tarefaHtml(t)}`) },
     { titulo: '✅ Fechou desde o último e-mail', itens: fechou.map(nomeTarefa) },
     { titulo: `📆 Ontem (${ddmm(new Date(hoje.getTime() - DIA))})`, itens: ontemItens },
     { titulo: '📊 Projetos', html: blocoProjetos(lista, tarefas, antes, n).html },
@@ -255,7 +256,7 @@ function emailTerminei(tarefas, antes, agora, hoje, { diario = null, sozinho = f
   ].filter(Boolean);
   const secoes = [
     { titulo: `✅ Terminou (${dif.fechou.length})`, itens: dif.fechou.map(nomeTarefa) },
-    { titulo: `🆕 Começou e deixou aberto (${dif.abriu.length})`, itens: dif.abriu.slice(0, 20).map(t => `${t.emoji} ${tarefaHtml(t)}`)
+    { titulo: `🆕 Começou e deixou aberto (${dif.abriu.length})`, itens: dif.abriu.slice(0, 20).map(t => `${t.emoji} ${etiquetaHtml(t)}${tarefaHtml(t)}`)
       .concat(dif.abriu.length > 20 ? [`e mais ${dif.abriu.length - 20}`] : []) },
     { titulo: '📊 Projetos', html: blocoProjetos(projetos(tarefas, antes), tarefas, antes, n).html },
   ];

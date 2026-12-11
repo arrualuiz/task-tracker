@@ -21,7 +21,8 @@
  *    mais que isso, um e-mail só com todas.
  * 3. Resumo do dia: a partir das 7h, uma vez por dia (se o PC estava desligado às 7h, sai na primeira volta depois
  *    que ele liga): prazos, o que fechou, o que estou cuidando (mexi em até 5 dias), o que está largado (6 a 14) e o
- *    que está esquecido (15 ou mais).
+ *    que está esquecido (15 ou mais). Em cima das listas, o 📈 Evolução (desde 11/12): 7 dias × os 7 antes, o dia a
+ *    dia e os projetos que andaram. Ver evolucao.cjs.
  * 4. Grandes feitos (desde 03/12): o que fechou e é grande (sprint, 30 min ou mais, projeto terminado) vira evento na
  *    agenda 🏆 Feitos, com a nota no nome. Ver feitos.cjs.
  *
@@ -38,6 +39,8 @@ const { diaDeTrabalho, dataSemAno, iso, ddmm } = require('./ler.cjs');
 const { marcarLinhaDaLista, marcarLinhaDaTabela } = require('./aplicar.cjs');
 const correio = require('./correio.cjs');
 const dia = require('./dia.cjs');
+const evolucao = require('./evolucao.cjs');
+const { lerRegras, etiquetaDe, etiquetaHtml } = require('./pastas.cjs');
 
 const PASTA = path.join(os.homedir(), '.config', 'task-tracker');
 const ESTADO = path.join(PASTA, 'avisos.json');
@@ -58,6 +61,7 @@ function limpo(s, max = 150) {
 /** Todas as tarefas, cada uma com a linha crua do arquivo (o ⏱️ com os dias de trabalho só está nela). */
 function lerComLinhas(cfg) {
   const { tarefas } = lerTudo(cfg);
+  const regras = lerRegras();
   const textos = new Map();
   const texto = arq => {
     if (!textos.has(arq)) textos.set(arq, fs.existsSync(arq) ? fs.readFileSync(arq, 'utf8').split('\n') : []);
@@ -68,6 +72,7 @@ function lerComLinhas(cfg) {
     t._arquivo = tb ? casa(tb.arquivo) : casa(cfg.lista);
     t._tabela = tb;
     t._bruta = texto(t._arquivo)[t._linha] || '';
+    t._etiqueta = etiquetaDe(t, regras);
   }
   return tarefas;
 }
@@ -223,11 +228,35 @@ function emailDeFechadas(lista, tarefas = [], antes = null) {
 
 // ---------- 3. o resumo do dia ----------
 
-function montarResumo(tarefas, estado, agora, conferencias = []) {
+/** O bloco 📈 Evolução do resumo. Se der erro (o git, o diário), o resumo sai sem ele. */
+function montarEvolucao(cfg, tarefas, agora) {
+  const hoje = diaDeTrabalho(agora);
+  const contarParadas = (ts, d) => {
+    const abertas = ts.filter(t => t.situacao !== 'feita'), dIso = iso(d);
+    return {
+      paradas: abertas.filter(t => {
+        if (t.situacao !== 'comecada') return false;
+        const ult = ultimaMexida(t._bruta, d) || t.comecou;
+        return ritmo(ult ? dias(ult, dIso) : 99) !== 'cuidando';
+      }).length,
+      // até 30 dias, como na lista de prazos
+      vencidas: abertas.filter(t => { const p = prazoDe(t, d); return p && p < dIso && dias(p, dIso) <= 30; }).length,
+    };
+  };
+  try {
+    const fontes = { lista: casa(cfg.lista), tabelas: cfg.tabelas.map(tb => ({ ...tb, arquivo: casa(tb.arquivo) })) };
+    return evolucao.montarEvolucao(evolucao.medir(fontes, tarefas, hoje, { contarParadas }), evolucao.projetosDaSemana(tarefas, hoje));
+  } catch (e) {
+    console.log(`… evolução: ${e.message}`);
+    return null;
+  }
+}
+
+function montarResumo(tarefas, estado, agora, conferencias = [], evo = null) {
   const hoje = diaDeTrabalho(agora);
   const hojeIso = iso(hoje);
   const abertas = tarefas.filter(t => t.situacao !== 'feita');
-  const nome = t => `${t.quem ? t.quem + ' ' : ''}${limpo(t.texto, 110)}`;
+  const nome = t => `${etiquetaHtml(t)}${t.quem ? t.quem + ' ' : ''}${limpo(t.texto, 110)}`;
   const comFalta = t => t.falta ? ` → Falta: ${limpo(t.falta, 110)}` : '';
 
   const prazos = abertas.map(t => ({ t, p: prazoDe(t, hoje) }))
@@ -260,7 +289,7 @@ function montarResumo(tarefas, estado, agora, conferencias = []) {
     { titulo: `⚪ Esquecido: parado há 15 dias ou mais (${grupos.esquecida.length})`, cor: '#777',
       itens: grupos.esquecida.map(({ t, parada }) => `${t.emoji} ${nome(t)} <span style="color:#888">(há ${parada}d)</span>`) },
     { titulo: `🔎 O robô confere sozinho (${vigiadas.length})`, cor: '#245',
-      itens: vigiadas.map(({ c, t }) => `${t.emoji} ${limpo(t.texto, 90)} <span style="color:#888">fecha quando: ${esc(c.como || c.comando)}</span>`) },
+      itens: vigiadas.map(({ c, t }) => `${t.emoji} ${etiquetaHtml(t)}${limpo(t.texto, 90)} <span style="color:#888">fecha quando: ${esc(c.como || c.comando)}</span>`) },
   ];
 
   const minhas = comecadas.filter(c => c.t.quem.includes('🙋')).length;
@@ -268,12 +297,13 @@ function montarResumo(tarefas, estado, agora, conferencias = []) {
     + `${grupos.cuidando.length} cuidando, ${grupos.largada.length} largadas, ${grupos.esquecida.length} esquecidas`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.45;color:#222;max-width:700px">`
     + `<p><b>${esc(topo)}</b></p>`
+    + (evo ? evo.html : '')
     + secoes.filter(s => s.itens.length).map(s =>
       `<h3 style="color:${s.cor};margin:18px 0 6px">${esc(s.titulo)}</h3><ul style="margin:0;padding-left:20px">${s.itens.map(i => `<li>${i}</li>`).join('')}</ul>`).join('')
-    + `<p style="color:#888;font-size:12px">Da lista mestra e da tabela do financeiro. Uma tarefa sai do 🟠/⚪ quando ganha um ⏱️ ou um ▶️ novo.</p></div>`;
-  const texto = [topo, ...secoes.filter(s => s.itens.length).map(s =>
+    + `<p style="color:#888;font-size:12px">Da lista mestra e da tabela do financeiro. Uma tarefa sai do 🟠/⚪ quando ganha um ⏱️ ou um ▶️ novo. Entre colchetes: o projeto e a 📂 pasta pra abrir no VS Code.</p></div>`;
+  const texto = [topo, ...(evo ? ['\n' + evo.texto] : []), ...secoes.filter(s => s.itens.length).map(s =>
     `\n${s.titulo}\n` + s.itens.map(i => '- ' + i.replace(/<[^>]+>/g, '')).join('\n'))].join('\n');
-  const assunto = `📋 Tarefas ${ddmm(hoje)}: ${prazos.length} com prazo, ${grupos.cuidando.length} cuidando, ${grupos.largada.length + grupos.esquecida.length} paradas`;
+  const assunto = `📋 Tarefas ${ddmm(hoje)}: ${prazos.length} com prazo, ${grupos.cuidando.length} cuidando, ${grupos.largada.length + grupos.esquecida.length} paradas${evo ? `, ${evo.fechou} fechadas em 7 dias` : ''}`;
   return { assunto, texto, html };
 }
 
@@ -319,7 +349,7 @@ async function volta({ forcarResumo = false } = {}) {
 
   const hojeIso = iso(hoje);
   if (forcarResumo || (agora.getHours() >= HORA_DO_RESUMO && estado.resumoDoDia !== hojeIso)) {
-    if (await mandar(segredo, montarResumo(tarefas, estado, agora, lerConferencias(cfg)))) {
+    if (await mandar(segredo, montarResumo(tarefas, estado, agora, lerConferencias(cfg), montarEvolucao(cfg, tarefas, agora)))) {
       estado.resumoDoDia = hojeIso;
       estado.ultimoResumo = agora.toISOString();
     }
@@ -392,7 +422,7 @@ function ver() {
   const cfg = lerConfig();
   const tarefas = lerComLinhas(cfg);
   const estado = lerEstado() || {};
-  console.log(montarResumo(tarefas, estado, new Date(), lerConferencias(cfg)).texto);
+  console.log(montarResumo(tarefas, estado, new Date(), lerConferencias(cfg), montarEvolucao(cfg, tarefas, new Date())).texto);
   console.log('\nConferências:');
   for (const c of lerConferencias(cfg)) {
     const t = acharTarefa(c, tarefas);
@@ -448,4 +478,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { lerComLinhas, ultimaMexida, prazoDe, ritmo, detectar, acharTarefa, montarResumo, emailDeFechadas, limpo };
+module.exports = { lerComLinhas, ultimaMexida, prazoDe, ritmo, detectar, acharTarefa, montarEvolucao, montarResumo, emailDeFechadas, limpo };

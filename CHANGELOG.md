@@ -1,5 +1,11 @@
 # Histórico do projeto
 
+## 2026-12-11 — Evolução e etiqueta de projeto nos e-mails
+
+- `local/tarefas/evolucao.cjs` (novo): o 📈 Evolução no resumo das 7h, com a semana × a anterior, o dia a dia de 14 dias e os projetos que andaram. O assunto ganha as fechadas em 7 dias.
+- `local/tarefas/pastas.cjs` (novo): cada tarefa dos e-mails 📋, 🌅 e 🌙 mostra o projeto e a pasta pra abrir no VS Code.
+- Oito testes novos (62 no total).
+
 ## 2026-12-09 — A % dos projetos no e-mail de tarefa fechada
 
 - `local/tarefas/avisos.cjs`: o e-mail "✅ Fechou" / "✅ N tarefas fecharam" ganha no fim o "📊 Como ficou": pra cada projeto que aparece nele e pra tudo, a barrinha, a % e quantas de quantas (ex.: `█████████░ 90% · 🌦️ Quem acerta o tempo (27 de 30)`). A conta é a mesma do site: o Financeiro vai pela tabela de códigos.
