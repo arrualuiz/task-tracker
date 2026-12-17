@@ -11,7 +11,7 @@ Criar e acompanhar tarefas no computador e no Chrome do iPhone 11, sem instalar 
 
 ### Entrega atual: Grandes feitos na Agenda (03/12/2026)
 
-**Implementado:** `local/tarefas/feitos.cjs`, chamado pela volta do `avisos.cjs` (a cada 10 min). O que fecha e é grande (sprint no texto, 30 min ou mais de conversa, a última tarefa de um grupo "Sprint ...", o projeto que virou `Status: terminado`) vira evento na agenda 🏆 Feitos, no horário das mensagens das conversas citadas no ⏱️, com a nota de 0 a 10 no nome e o resumo (conta da nota, tempo, dias, commits, conversas) na descrição. A ação `feitos` do Apps Script cria a agenda e põe o evento sem duplicar (etiqueta "feito" com a chave).
+**Implementado:** `local/tarefas/feitos.cjs`, chamado pela volta do `avisos.cjs` (a cada 10 min). O que fecha e é grande (sprint no texto, 25 min ou mais de conversa, olhada de novo por 7 dias depois do ✅, a última tarefa de um grupo "Sprint ...", o projeto que virou `Status: terminado`) vira evento na agenda 🏆 Feitos, no horário das mensagens das conversas citadas no ⏱️, com a nota de 0 a 10 no nome e o resumo (conta da nota, tempo, dias, commits, conversas) na descrição. A ação `feitos` do Apps Script cria a agenda e põe o evento sem duplicar (etiqueta "feito" com a chave).
 
 **Decisões:** a 🏆 Feitos fica fora da aba Tarefas (entra na aba Agendas desmarcada), porque é o que já foi feito. Pausa de mais de 30 min corta o bloco (a regra do `diario.py`); nos dias antes do ✅ só entra bloco de 15 min ou mais. Nota = 6 por terminar + 2 pelo prazo (ou pela rapidez, sem prazo) + 2 pela constância.
 

@@ -2,7 +2,7 @@
 // Testes dos grandes feitos na Agenda, com conversas e tarefas inventadas (nada real é lido nem mandado).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { refsDe, fimDe, blocos, nota, eventosDoFeito, feitosGrandes, porNaFila } = require('./feitos.cjs');
+const { refsDe, fimDe, blocos, nota, eventosDoFeito, feitosGrandes, porNaFila, revisar } = require('./feitos.cjs');
 
 const HOJE = new Date(2026, 11, 3); // 03/12/2026
 const h = (dia, hora, min) => new Date(2026, 11, dia, hora, min);
@@ -67,12 +67,12 @@ test('sem conversa ligada vira evento de dia inteiro', () => {
   assert.match(e.titulo, /^🏆 /);
 });
 
-test('o que é grande: sprint no texto, 30 min ou mais e a sprint inteira que fechou', () => {
+test('o que é grande: sprint no texto, 25 min ou mais e a sprint inteira que fechou', () => {
   const t = (id, texto, extra = {}) => ({ id, projeto: 'Casamento', emoji: '💍', texto, situacao: 'feita', comecou: '', prazo: '', minutos: 0, grupo: '', falta: '', _bruta: `x ✅ 03/12`, ...extra });
   const tarefas = [
     t('a', 'Fechar a sprint: merge'),
-    t('b', 'Tarefa de 45 min', { minutos: 45 }),
-    t('c', 'Tarefa de 5 min', { minutos: 5 }),
+    t('b', 'Tarefa de 25 min', { minutos: 25 }),
+    t('c', 'Tarefa de 24 min', { minutos: 24 }),
     t('d', 'Parte 1', { grupo: 'Sprint 4, publicar' }),
     t('e', 'Parte 2', { grupo: 'Sprint 4, publicar' }),
     t('f', 'Parte 1 aberta', { grupo: 'Sprint 5, ajustes', situacao: 'comecada' }),
@@ -88,4 +88,17 @@ test('fila: a mesma chave não repete e o velho sai', () => {
   const fila = porNaFila([{ chave: 'k1', titulo: 'velho', quando: new Date(2026, 10, 1).toISOString() }, { chave: 'k2', titulo: 'v1', quando: agora.toISOString() }],
     [{ chave: 'k2', titulo: 'v2' }], agora);
   assert.deepEqual(fila.map(e => [e.chave, e.titulo]), [['k2', 'v2']]);
+});
+
+test('revisão: a tarefa que passa do tempo depois do ✅ entra uma vez só, e a de mais de 7 dias sai', () => {
+  const t = minutos => [{ id: 'a', projeto: 'P', emoji: '', texto: 'A', situacao: 'feita', comecou: '', prazo: '', minutos, grupo: '', falta: '', _bruta: 'x ✅ 03/12' }];
+  const op = { lerMomentos: () => [] };
+  const fechou = h(3, 10, 0);
+  const r1 = revisar({}, t(11), [{ id: 'a' }], [], HOJE, fechou, op);
+  assert.equal(r1.feitos.length, 0);
+  const r2 = revisar(r1.fechadas, t(36), [], [], HOJE, h(3, 23, 0), op);
+  assert.deepEqual(r2.feitos.map(f => [f.chave, +f.ate]), [['t:a', +fechou]]);
+  const r3 = revisar(r2.fechadas, t(36), [], [], HOJE, h(3, 23, 10), op);
+  assert.equal(r3.feitos.length, 0);
+  assert.deepEqual(revisar(r1.fechadas, t(36), [], [], HOJE, h(11, 10, 0), op), { fechadas: {}, feitos: [] });
 });

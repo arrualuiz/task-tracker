@@ -10,7 +10,8 @@
  *
  * O que é grande (decidido em 03/12):
  * - a tarefa com "sprint" no texto (✅);
- * - a tarefa que levou 30 min ou mais de conversa (✅);
+ * - a tarefa que levou 25 min ou mais de conversa (✅). O ⏱️ certo só sai quando o diario.py roda, às vezes depois do
+ *   ✅: por isso a tarefa fechada é olhada de novo a cada volta, por 7 dias, até virar evento;
  * - a sprint inteira: quando fecha a última tarefa de um grupo "**Sprint ...:**" da lista (🏁);
  * - o projeto que passou a "Status: terminado" (🏆, evento de dia inteiro no dia em que terminou).
  *
@@ -44,7 +45,8 @@ const REPOS = path.join(os.homedir(), 'dev');
 const PAUSA = 30 * 60e3;        // mais que isso parado corta o bloco (igual ao diario.py)
 const BLOCO_MINIMO = 3 * 60e3;  // bloco de uma mensagem só não vira evento
 const PARTE_MINIMA = 15 * 60e3;  // nos dias antes do ✅, só entra o bloco de 15 min ou mais (senão a Agenda vira confete)
-const GRANDE_MIN = 30;
+const GRANDE_MIN = 25;         // era 30 até 17/12
+const DIAS_DE_REVISAO = 7;     // por quantos dias a tarefa fechada é olhada de novo (o ⏱️ certo só sai com o diario.py)
 const DIA = 864e5;
 const DIAS_NA_FILA = 14;
 
@@ -379,6 +381,30 @@ function porNaFila(fila, eventos, agora = new Date()) {
 }
 
 /**
+ * As tarefas fechadas nos últimos 7 dias que ainda não viraram evento, olhadas de novo: a que passou do tempo mínimo
+ * depois do ✅ (o diario.py recalculou o ⏱️) entra agora, com o bloco parando na hora em que ela fechou de verdade.
+ * fechadas: { id: { quando: ISO do fechamento, mandada: bool } }, guardado no feitos.json. jaVao: os feitos desta volta.
+ */
+function revisar(fechadas, tarefas, novas, jaVao, hoje, agora, opcoes = {}) {
+  const limite = new Date(agora - DIAS_DE_REVISAO * DIA).toISOString();
+  const saida = Object.fromEntries(Object.entries(fechadas || {}).filter(([, f]) => f.quando > limite).map(([id, f]) => [id, { ...f }]));
+  for (const n of novas) saida[n.id] = { quando: agora.toISOString(), mandada: false };
+  const vao = new Set(jaVao.map(f => f.chave));
+  const feitos = [];
+  for (const [id, f] of Object.entries(saida)) {
+    if (f.mandada) continue;
+    if (!vao.has(`t:${id}`)) {
+      // só a tarefa: o grupo da sprint já foi visto quando a última dela fechou
+      const achados = feitosGrandes(tarefas, new Set([id]), hoje, { ...opcoes, ate: new Date(f.quando) }).filter(x => x.chave === `t:${id}`);
+      if (!achados.length) continue;
+      feitos.push(...achados);
+    }
+    f.mandada = true;
+  }
+  return { fechadas: saida, feitos };
+}
+
+/**
  * Chamado pela volta do avisos.cjs: as tarefas que acabaram de fechar (novas, do detectar) e os projetos que viraram
  * "terminado" desde a última volta viram eventos. Erro aqui nunca derruba os e-mails.
  */
@@ -386,6 +412,9 @@ async function depoisDaVolta(cfg, tarefas, novas, { agora = new Date(), chamar }
   const hoje = diaDeTrabalho(agora);
   const estado = lerEstado();
   const feitos = feitosGrandes(tarefas, new Set(novas.map(n => n.id)), hoje, { ate: agora });
+  const rev = revisar(estado.fechadas, tarefas, novas, feitos, hoje, agora);
+  estado.fechadas = rev.fechadas;
+  feitos.push(...rev.feitos);
 
   const status = {};
   for (const t of tarefas) if (t.projeto !== 'Rápidas' && t._status) status[t.projeto] = t._status;
@@ -452,4 +481,4 @@ async function main() {
 
 if (require.main === module) main();
 
-module.exports = { refsDe, fimDe, blocos, momentosPorDia, nota, eventosDoFeito, feitosGrandes, feitoDoProjeto, porNaFila, depoisDaVolta, feitosDoPassado, minutosDaTarefa };
+module.exports = { refsDe, fimDe, blocos, momentosPorDia, nota, eventosDoFeito, feitosGrandes, feitoDoProjeto, porNaFila, revisar, depoisDaVolta, feitosDoPassado, minutosDaTarefa };

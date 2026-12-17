@@ -1,5 +1,12 @@
 # Histórico do projeto
 
+## 2026-12-17 — Feitos: 25 min e a segunda olhada
+
+- `local/tarefas/feitos.cjs`: tarefa grande agora é a de 25 min ou mais de conversa (era 30).
+- Corrigido: o tempo era olhado uma vez só, quando a tarefa fechava, e o ⏱️ certo às vezes só sai depois, com o `diario.py`. Agora a tarefa fechada é olhada de novo a cada volta, por 7 dias, até virar evento (`revisar`; guardado em `fechadas`, no `feitos.json`). Não repete.
+- As 5 que tinham ficado de fora desde 05/12 foram pra 🏆 Feitos (10 eventos).
+- Um teste novo (63 no total).
+
 ## 2026-12-11 — Evolução e etiqueta de projeto nos e-mails
 
 - `local/tarefas/evolucao.cjs` (novo): o 📈 Evolução no resumo das 7h, com a semana × a anterior, o dia a dia de 14 dias e os projetos que andaram. O assunto ganha as fechadas em 7 dias.
